@@ -180,6 +180,7 @@ private:
   bool m_saveOnExit = true;
   bool m_clientErrorVisible = false;
   bool m_waitingForAccessibility = false;
+  bool m_quitRequested = false;
   ServerConfig m_serverConfig;
   deskflow::gui::CoreProcess m_coreProcess;
   deskflow::gui::DeskControl *m_deskControl = nullptr; //!< macOS only

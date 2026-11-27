@@ -31,7 +31,13 @@ enum PeerTLS {
             complete(verify(trust))
         }, DispatchQueue(label: "com.kabir.deskbridge.tls"))
 
-        let params = NWParameters(tls: tls, tcp: NWProtocolTCP.Options())
+        // Notice a Mac that went to sleep or left the network without hanging up.
+        let tcp = NWProtocolTCP.Options()
+        tcp.enableKeepalive = true
+        tcp.keepaliveIdle = 10
+        tcp.keepaliveInterval = 5
+        tcp.keepaliveCount = 3
+        let params = NWParameters(tls: tls, tcp: tcp)
         params.includePeerToPeer = true
         return params
     }

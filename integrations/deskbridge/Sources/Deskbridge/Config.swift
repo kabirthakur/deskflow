@@ -57,6 +57,8 @@ enum Config {
 
     // MARK: - Timing
 
+    /// How long a new connection has to be identified before it is abandoned.
+    static let linkTimeout: TimeInterval = 10
     /// How long to wait for the other Mac to confirm it let the monitor go.
     static let releaseTimeout: TimeInterval = 8
     /// How often each Mac re-checks claimed ownership and corrects its display.

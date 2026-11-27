@@ -154,16 +154,15 @@ final class Peer: @unchecked Sendable {
         self.currentKey = key
         self.inbound = Data()
         self.greeted = false
-        connection.stateUpdateHandler = { [weak self] state in
-            guard let self else { return }
+        self.isLinked = false
+        // A connection that was replaced or dropped still reports its own ending.
+        // Acting on that would tear down the newer connection, so only the current
+        // one is listened to.
+        connection.stateUpdateHandler = { [weak self, weak connection] state in
+            guard let self, let connection, self.connection === connection else { return }
             switch state {
             case .ready:
                 self.announce()
-                // Nothing counts as a link until the other end identifies itself.
-                self.queue.asyncAfter(deadline: .now() + 4) {
-                    guard !self.greeted, self.connection === connection else { return }
-                    self.refuse("it never said which Mac it is")
-                }
             case .failed(let error):
                 log("peer connection failed: \(error.localizedDescription)")
                 self.drop()
@@ -177,6 +176,14 @@ final class Peer: @unchecked Sendable {
         }
         connection.start(queue: queue)
         receive(on: connection)
+        // Nothing counts as a link until the other end identifies itself. An
+        // attempt can also stall without ever failing, and while it is current no
+        // new one is made, so give up on it and let the dialer start again.
+        queue.asyncAfter(deadline: .now() + Config.linkTimeout) { [weak self, weak connection] in
+            guard let self, let connection, self.connection === connection, !self.greeted else { return }
+            log("the connection to the other Mac did not complete; trying again")
+            self.drop()
+        }
     }
 
     /// Hang up and remember not to dial this endpoint again.
@@ -210,7 +217,7 @@ final class Peer: @unchecked Sendable {
 
     private func receive(on connection: NWConnection) {
         connection.receive(minimumIncompleteLength: 1, maximumLength: 32 * 1024) { [weak self] data, _, isComplete, error in
-            guard let self else { return }
+            guard let self, self.connection === connection else { return }
             if let data, !data.isEmpty {
                 self.inbound.append(data)
                 while let newline = self.inbound.firstIndex(of: 0x0A) {
@@ -221,6 +228,8 @@ final class Peer: @unchecked Sendable {
                     }
                 }
             }
+            // Handling a message can drop this connection.
+            guard self.connection === connection else { return }
             if isComplete || error != nil {
                 self.drop()
                 return

@@ -166,8 +166,15 @@ MainWindow::MainWindow()
   restoreWindow();
 
 #ifdef Q_OS_MACOS
-  // Route native quits (Cmd+Q / Apple menu Quit / Dock "Quit") to the usual close-to-tray decision instead.
-  installQuitHandler([this] { return !maybeHideToTray(); });
+  // A native quit (Cmd+Q, the app menu or the Dock) really quits. Closing the window
+  // still follows the "send to background" setting. Qt closes the window while
+  // quitting, so closeEvent has to know which of the two this is.
+  installQuitHandler([this] {
+    m_quitRequested = true;
+    // Only runs if something kept the app open after all.
+    QTimer::singleShot(0, this, [this] { m_quitRequested = false; });
+    return true;
+  });
 #endif
 
   if (m_deskControl)
@@ -986,7 +993,7 @@ bool MainWindow::maybeHideToTray()
 
 void MainWindow::closeEvent(QCloseEvent *event)
 {
-  if (event->spontaneous() && maybeHideToTray()) {
+  if (event->spontaneous() && !m_quitRequested && maybeHideToTray()) {
     event->ignore();
     return;
   }
