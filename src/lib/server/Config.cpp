@@ -571,7 +571,7 @@ void Config::readSectionOptions(ConfigReadContext &s)
     if (line == "end") {
       return;
     } else if (const auto l = QString::fromStdString(line).simplified();
-               !l.startsWith(QStringLiteral("keystroke")) && !l.startsWith(QStringLiteral("mousepress"))) {
+               !l.startsWith(QStringLiteral("keystroke")) && !l.startsWith(QStringLiteral("mousebutton"))) {
       continue;
     }
 
@@ -629,9 +629,9 @@ void Config::readSectionOptions(ConfigReadContext &s)
 
 void Config::readSectionScreens(ConfigReadContext &s)
 {
-  qWarning(
-  ) << "Your server config has a screen section. Screens have moved to the general config this section will not be "
-       "parsed.";
+  qWarning()
+      << "Your server config has a screen section. Screens have moved to the general config this section will not be "
+         "parsed.";
   std::string line;
   std::string screen;
   while (s.readLine(line)) {
@@ -715,9 +715,9 @@ void Config::readSectionLinks(ConfigReadContext &s)
 
 void Config::readSectionAliases(ConfigReadContext &s)
 {
-  qWarning(
-  ) << "Your server config has an alias section. Alias have moved to the general config this section will no be "
-       "parsed.";
+  qWarning()
+      << "Your server config has an alias section. Alias have moved to the general config this section will no be "
+         "parsed.";
   std::string line;
   while (s.readLine(line)) {
     if (line == "end") {

@@ -108,6 +108,8 @@ OSXComputer::OSXComputer(IEventQueue *events, bool isPrimary, bool enableLangSyn
       m_activeModifierHotKeyMask(0),
       m_eventTapPort(nullptr),
       m_eventTapRLSR(nullptr),
+      m_sessionEventTapPort(nullptr),
+      m_sessionEventTapRLSR(nullptr),
       m_lastClickTime(0),
       m_clickState(1),
       m_lastSingleClickXCursor(0),
@@ -744,6 +746,40 @@ void OSXComputer::enable()
   } else {
     LOG_ERR("failed to create quartz event tap");
   }
+
+  // HID taps do not receive shortcuts synthesized by Logi Options+,
+  // BetterTouchTool, Karabiner, and similar utilities. A second tap at the
+  // session boundary sees those events. Physical input is not duplicated:
+  // while the pointer is remote, the HID tap consumes it before it reaches
+  // the session; while the pointer is local, this callback passes it through.
+  if (m_isPrimary && Settings::value(Settings::Server::CaptureSessionInput).toBool()) {
+    const CGEventMask mask = CGEventMaskBit(kCGEventKeyDown) | CGEventMaskBit(kCGEventKeyUp) |
+                             CGEventMaskBit(kCGEventFlagsChanged) | CGEventMaskBit(NX_SYSDEFINED);
+    m_sessionEventTapPort = CGEventTapCreate(
+        kCGSessionEventTap, kCGHeadInsertEventTap, kCGEventTapOptionDefault, mask, handleCGSessionInputEvent, this
+    );
+    if (m_sessionEventTapPort) {
+      m_sessionEventTapRLSR = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, m_sessionEventTapPort, 0);
+      if (m_sessionEventTapRLSR) {
+        auto sem = dispatch_semaphore_create(0);
+        m_sessionEventTapThread = std::thread([this, sem]() {
+          m_sessionEventTapRunLoop = CFRunLoopGetCurrent();
+          CFRunLoopAddSource(m_sessionEventTapRunLoop, m_sessionEventTapRLSR, kCFRunLoopDefaultMode);
+          dispatch_semaphore_signal(sem);
+          CFRunLoopRun();
+          CFRunLoopRemoveSource(CFRunLoopGetCurrent(), m_sessionEventTapRLSR, kCFRunLoopDefaultMode);
+          m_sessionEventTapRunLoop = nullptr;
+        });
+        dispatch_semaphore_wait(sem, DISPATCH_TIME_FOREVER);
+        dispatch_release(sem);
+        LOG_INFO("session-level input forwarding enabled");
+      } else {
+        LOG_ERR("failed to create a run loop source for the session event tap");
+      }
+    } else {
+      LOG_ERR("failed to create the session event tap for input-remapper shortcuts");
+    }
+  }
 }
 
 void OSXComputer::disable()
@@ -751,6 +787,23 @@ void OSXComputer::disable()
   showCursor();
 
   // FIXME -- stop watching jump zones, stop capturing input
+
+  if (m_sessionEventTapRunLoop) {
+    CFRunLoopStop(m_sessionEventTapRunLoop);
+  }
+  if (m_sessionEventTapThread.joinable()) {
+    m_sessionEventTapThread.join();
+  }
+  if (m_sessionEventTapRLSR) {
+    CFRelease(m_sessionEventTapRLSR);
+    m_sessionEventTapRLSR = nullptr;
+  }
+  if (m_sessionEventTapPort) {
+    CGEventTapEnable(m_sessionEventTapPort, false);
+    CFMachPortInvalidate(m_sessionEventTapPort);
+    CFRelease(m_sessionEventTapPort);
+    m_sessionEventTapPort = nullptr;
+  }
 
   if (m_eventTapRunLoop) {
     CFRunLoopStop(m_eventTapRunLoop);
@@ -1669,6 +1722,48 @@ OSXComputer::handleCGInputEventSecondary(CGEventTapProxy proxy, CGEventType type
       LOG_DEBUG("show cursor on secondary, type=%d pos=%d,%d", type, pos.x, pos.y);
       computer->showCursor();
     }
+  }
+  return event;
+}
+
+// Capture shortcuts posted after the HID boundary by mouse remappers. This tap
+// deliberately handles only keyboard and media-key events; macOS gestures have
+// no portable Deskflow protocol representation.
+CGEventRef
+OSXComputer::handleCGSessionInputEvent(CGEventTapProxy proxy, CGEventType type, CGEventRef event, void *refcon)
+{
+  OSXComputer *computer = static_cast<OSXComputer *>(refcon);
+
+  if (type == kCGEventTapDisabledByTimeout) {
+    if (computer->checkAXPermissions()) {
+      CGEventTapEnable(computer->m_sessionEventTapPort, true);
+      LOG_INFO("session event tap was disabled by timeout, re-enabling");
+    }
+    return event;
+  }
+  if (type == kCGEventTapDisabledByUserInput) {
+    LOG_ERR("session event tap was disabled by user input");
+    return event;
+  }
+
+  if (computer->m_isOnComputer) {
+    return event;
+  }
+
+  switch (type) {
+  case kCGEventKeyDown:
+  case kCGEventKeyUp:
+  case kCGEventFlagsChanged:
+    computer->onKey(event);
+    return nullptr;
+  case NX_SYSDEFINED:
+    if (isMediaKeyEvent(event)) {
+      computer->onMediaKey(event);
+      return nullptr;
+    }
+    break;
+  default:
+    break;
   }
   return event;
 }

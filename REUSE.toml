@@ -59,6 +59,11 @@ SPDX-FileCopyrightText = "Chris Rizzitello <sithlord48@gmail.com>"
 SPDX-License-Identifier = "LGPL-2.1-only"
 
 [[annotations]]
+path = "integrations/deskbridge/**"
+SPDX-FileCopyrightText = "Kabir Thakur"
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
 path = [
    "src/lib/gui/MainWindow.ui"
  , "src/lib/gui/dialogs/*.ui"

@@ -169,6 +169,7 @@ private:
   static CGEventRef handleCGInputEvent(CGEventTapProxy proxy, CGEventType type, CGEventRef event, void *refcon);
   static CGEventRef
   handleCGInputEventSecondary(CGEventTapProxy proxy, CGEventType type, CGEventRef event, void *refcon);
+  static CGEventRef handleCGSessionInputEvent(CGEventTapProxy proxy, CGEventType type, CGEventRef event, void *refcon);
 
   // convert CFString to char*
   static char *CFStringRefToUTF8String(CFStringRef aString);
@@ -304,6 +305,13 @@ private:
   CFRunLoopSourceRef m_eventTapRLSR;
   std::thread m_eventTapThread;
   CFRunLoopRef m_eventTapRunLoop = nullptr;
+
+  // Session-level events are where remappers such as Logi Options+ post
+  // synthesized shortcuts. The HID tap above cannot see those events.
+  CFMachPortRef m_sessionEventTapPort;
+  CFRunLoopSourceRef m_sessionEventTapRLSR;
+  std::thread m_sessionEventTapThread;
+  CFRunLoopRef m_sessionEventTapRunLoop = nullptr;
 
   // for double click coalescing.
   double m_lastClickTime;

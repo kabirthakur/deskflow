@@ -1,0 +1,369 @@
+import Foundation
+import Network
+
+struct PeerMessage: Codable {
+    var type: String
+    var side: String?
+    var id: String?
+    var ok: Bool?
+    var error: String?
+    var attached: Bool?
+    /// Claimed M70 ownership (`personal` / `work`). Kept in sync so both Macs
+    /// agree without asking Samsung's cloud.
+    var panel: String?
+    /// Displays this Mac can see right now, in its own macOS arrangement.
+    var displays: [DeskMonitor]?
+}
+
+/// The link between the two Macs. A hotkey has to make one Mac let the monitor go
+/// before the other one takes it, and that needs a real acknowledgement — Deskflow
+/// can relay a keypress but never tells you it landed.
+///
+/// The work Mac listens and advertises over Bonjour; the personal Mac dials it.
+/// Direction only decides who connects, not who can send. The bytes are TLS,
+/// and each side pins the other's certificate the first time it sees it.
+final class Peer: @unchecked Sendable {
+    private let queue = DispatchQueue(label: "com.kabir.deskbridge.peer")
+    private var listener: NWListener?
+    private var browser: NWBrowser?
+    private var connection: NWConnection?
+    private var inbound = Data()
+    private var waiting: [String: CheckedContinuation<PeerMessage, Never>] = [:]
+    private var retry: DispatchWorkItem?
+
+    /// A TCP connection is not proof of a peer. It has to say hello and name itself
+    /// as the other Mac first, otherwise a stale build or a second copy on this
+    /// machine looks like a working link and silently eats every release request.
+    private var greeted = false
+    private var currentKey: String?
+    private var refused: Set<String> = []
+
+    /// Called when the other Mac asks this one to give up the monitor.
+    var onRelease: (@Sendable () async -> Result<Void, Error>)?
+    /// Called when the other Mac says it has already let go and this Mac should take over.
+    var onTake: (@Sendable () async -> Void)?
+    /// Called whenever the link or the peer's reported state changes.
+    var onChange: (@Sendable () -> Void)?
+
+    private(set) var isLinked = false
+    private(set) var peerAttached = false
+    /// The other Mac's view of which side owns the panel, when it last said.
+    private(set) var peerPanel: Side?
+
+    private let displaysLock = NSLock()
+    private var storedDisplays: [DeskMonitor] = []
+    private var remoteSignature = ""
+
+    /// Displays the other Mac last reported. Safe to read from the main thread.
+    var remoteDisplays: [DeskMonitor] {
+        displaysLock.lock()
+        defer { displaysLock.unlock() }
+        return storedDisplays
+    }
+
+    // MARK: - Lifecycle
+
+    private var isDialer: Bool { Config.side != Config.listeningSide }
+
+    func start() {
+        queue.async {
+            if self.isDialer {
+                self.dial()
+            } else {
+                self.listen()
+            }
+        }
+    }
+
+    private func listen() {
+        do {
+            let listener = try NWListener(using: PeerTLS.parameters(), on: NWEndpoint.Port(rawValue: Config.peerPort)!)
+            listener.service = NWListener.Service(name: Config.side.rawValue, type: Config.peerServiceType)
+            listener.newConnectionHandler = { [weak self] incoming in
+                self?.adopt(incoming)
+            }
+            listener.start(queue: queue)
+            self.listener = listener
+            log("peer listener up on \(Config.peerPort)")
+        } catch {
+            log("peer listener failed: \(error.localizedDescription); retrying")
+            scheduleRetry { self.listen() }
+        }
+    }
+
+    private func dial() {
+        guard connection == nil else { return }
+        browser?.cancel()
+        let descriptor = NWBrowser.Descriptor.bonjour(type: Config.peerServiceType, domain: nil)
+        let params: NWParameters
+        do {
+            params = try PeerTLS.parameters()
+        } catch {
+            log("peer TLS setup failed: \(error.localizedDescription); retrying")
+            scheduleRetry { self.dial() }
+            return
+        }
+        let browser = NWBrowser(for: descriptor, using: params)
+        browser.stateUpdateHandler = { [weak self] state in
+            switch state {
+            case .failed(let error):
+                log("peer browser failed: \(error.localizedDescription); retrying")
+                self?.scheduleRetry { self?.dial() }
+            case .waiting(let error):
+                // Almost always the Local Network permission being denied or unset.
+                log("peer browser waiting: \(error.localizedDescription)")
+            case .ready:
+                log("peer browser ready; looking for the \(Config.side.other.title)")
+            default:
+                break
+            }
+        }
+        browser.browseResultsChangedHandler = { [weak self] results, _ in
+            guard let self else { return }
+            log("peer browser sees \(results.count) service(s): \(results.map { String(describing: $0.endpoint) }.joined(separator: ", "))")
+            guard self.connection == nil else { return }
+            for found in results {
+                let key = String(describing: found.endpoint)
+                guard !self.refused.contains(key) else { continue }
+                log("dialing \(key)")
+                let connectionParams: NWParameters
+                do {
+                    connectionParams = try PeerTLS.parameters()
+                } catch {
+                    log("peer TLS setup failed: \(error.localizedDescription)")
+                    return
+                }
+                self.adopt(NWConnection(to: found.endpoint, using: connectionParams), key: key)
+                return
+            }
+        }
+        browser.start(queue: queue)
+        self.browser = browser
+    }
+
+    private func scheduleRetry(_ work: @escaping () -> Void) {
+        retry?.cancel()
+        let item = DispatchWorkItem(block: work)
+        retry = item
+        queue.asyncAfter(deadline: .now() + 5, execute: item)
+    }
+
+    private func adopt(_ connection: NWConnection, key: String? = nil) {
+        self.connection?.cancel()
+        self.connection = connection
+        self.currentKey = key
+        self.inbound = Data()
+        self.greeted = false
+        connection.stateUpdateHandler = { [weak self] state in
+            guard let self else { return }
+            switch state {
+            case .ready:
+                self.announce()
+                // Nothing counts as a link until the other end identifies itself.
+                self.queue.asyncAfter(deadline: .now() + 4) {
+                    guard !self.greeted, self.connection === connection else { return }
+                    self.refuse("it never said which Mac it is")
+                }
+            case .failed(let error):
+                log("peer connection failed: \(error.localizedDescription)")
+                self.drop()
+            case .waiting(let error):
+                log("peer connection waiting: \(error.localizedDescription)")
+            case .cancelled:
+                self.drop()
+            default:
+                break
+            }
+        }
+        connection.start(queue: queue)
+        receive(on: connection)
+    }
+
+    /// Hang up and remember not to dial this endpoint again.
+    private func refuse(_ reason: String) {
+        log("refusing the peer on \(currentKey ?? "an inbound connection"): \(reason)")
+        if let currentKey { refused.insert(currentKey) }
+        drop()
+    }
+
+    private func drop() {
+        connection?.cancel()
+        connection = nil
+        currentKey = nil
+        greeted = false
+        isLinked = false
+        peerAttached = false
+        peerPanel = nil
+        setRemoteDisplays([])
+        remoteSignature = ""
+        for (_, continuation) in waiting {
+            continuation.resume(returning: PeerMessage(type: "released", ok: false, error: "The other Mac went away."))
+        }
+        waiting.removeAll()
+        onChange?()
+        if isDialer {
+            scheduleRetry { self.dial() }
+        }
+    }
+
+    // MARK: - Wire
+
+    private func receive(on connection: NWConnection) {
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 32 * 1024) { [weak self] data, _, isComplete, error in
+            guard let self else { return }
+            if let data, !data.isEmpty {
+                self.inbound.append(data)
+                while let newline = self.inbound.firstIndex(of: 0x0A) {
+                    let line = self.inbound[self.inbound.startIndex..<newline]
+                    self.inbound.removeSubrange(self.inbound.startIndex...newline)
+                    if let message = try? JSONDecoder().decode(PeerMessage.self, from: Data(line)) {
+                        self.handle(message)
+                    }
+                }
+            }
+            if isComplete || error != nil {
+                self.drop()
+                return
+            }
+            self.receive(on: connection)
+        }
+    }
+
+    private func write(_ message: PeerMessage) {
+        guard let connection, let data = try? JSONEncoder().encode(message) else { return }
+        connection.send(content: data + Data([0x0A]), completion: .contentProcessed { _ in })
+    }
+
+    private func announce() {
+        queue.async {
+            let displays = self.snapshotDisplays()
+            self.write(PeerMessage(
+                type: "hello",
+                side: Config.side.rawValue,
+                attached: SharedDisplay.state().isAttached,
+                panel: MonitorInput.claimed()?.rawValue,
+                displays: displays
+            ))
+        }
+    }
+
+    /// Display names come from AppKit, so the inventory runs on the main thread.
+    /// Callers always reach `announce` through `queue.async`, so waiting on main
+    /// here cannot deadlock against a main thread that is itself waiting on this queue.
+    private func snapshotDisplays() -> [DeskMonitor] {
+        if Thread.isMainThread { return DisplayInventory.local() }
+        return DispatchQueue.main.sync { DisplayInventory.local() }
+    }
+
+    private func setRemoteDisplays(_ displays: [DeskMonitor]) {
+        displaysLock.lock()
+        storedDisplays = displays
+        displaysLock.unlock()
+        let signature = displays.map(\.key).sorted().joined(separator: ",")
+        guard signature != remoteSignature else { return }
+        remoteSignature = signature
+        if displays.isEmpty {
+            log("other Mac reports no displays")
+        } else {
+            log("other Mac sees \(displays.map { "\($0.name) \(Int($0.width))×\(Int($0.height))" }.joined(separator: ", "))")
+        }
+    }
+
+    /// Let the other Mac know whether this one currently has the panel on its desktop.
+    func publishState() { announce() }
+
+    private func handle(_ message: PeerMessage) {
+        // Nothing but a hello is acted on before the other end is identified, so a
+        // stray connection can never talk this Mac into dropping its display.
+        guard message.type == "hello" || greeted else {
+            log("ignoring \(message.type) from an unidentified peer")
+            return
+        }
+        switch message.type {
+        case "hello":
+            guard let side = message.side.flatMap(Side.init(rawValue:)) else {
+                refuse("its hello named no side, so it is not this version of Deskbridge")
+                return
+            }
+            guard side != Config.side else {
+                refuse("it claims to be the \(side.title) too, so it is this machine or a duplicate")
+                return
+            }
+            if !greeted {
+                greeted = true
+                isLinked = true
+                log("linked to the \(side.title)")
+            }
+            peerAttached = message.attached ?? false
+            if let claimed = message.panel.flatMap(Side.init(rawValue:)) {
+                peerPanel = claimed
+                MonitorInput.adoptClaim(claimed)
+            }
+            if let displays = message.displays {
+                setRemoteDisplays(displays)
+            }
+            onChange?()
+
+        case "release":
+            let id = message.id ?? ""
+            Task { [weak self] in
+                guard let self else { return }
+                let result = await self.onRelease?() ?? .success(())
+                var reply = PeerMessage(type: "released", id: id)
+                switch result {
+                case .success:
+                    reply.ok = true
+                case .failure(let error):
+                    reply.ok = false
+                    reply.error = error.localizedDescription
+                }
+                reply.attached = SharedDisplay.state().isAttached
+                self.queue.async { self.write(reply) }
+            }
+
+        case "released":
+            guard let id = message.id, let continuation = waiting.removeValue(forKey: id) else { return }
+            peerAttached = message.attached ?? false
+            continuation.resume(returning: message)
+
+        case "take":
+            Task { [weak self] in
+                await self?.onTake?()
+                self?.announce()
+            }
+
+        default:
+            break
+        }
+    }
+
+    // MARK: - Requests
+
+    /// Ask the other Mac to software-disconnect the monitor, and wait for it to
+    /// confirm. Returns `nil` when there is no link, which the caller treats as
+    /// "the other Mac is off" rather than an error.
+    func requestRelease() async -> Result<Void, Error>? {
+        guard isLinked else { return nil }
+        let id = UUID().uuidString
+        let reply = await withCheckedContinuation { (continuation: CheckedContinuation<PeerMessage, Never>) in
+            queue.async {
+                self.waiting[id] = continuation
+                self.write(PeerMessage(type: "release", side: Config.side.rawValue, id: id))
+                self.queue.asyncAfter(deadline: .now() + Config.releaseTimeout) {
+                    guard let timedOut = self.waiting.removeValue(forKey: id) else { return }
+                    timedOut.resume(returning: PeerMessage(
+                        type: "released", ok: false, error: "The other Mac did not answer in time."
+                    ))
+                }
+            }
+        }
+        if reply.ok == true { return .success(()) }
+        return .failure(Failure(reply.error ?? "The other Mac could not let the monitor go."))
+    }
+
+    /// Tell the other Mac to take the monitor. Only sent after this Mac has
+    /// already disconnected, so the other side does not need to ask anything back.
+    func sendTake() {
+        queue.async { self.write(PeerMessage(type: "take", side: Config.side.rawValue)) }
+    }
+}

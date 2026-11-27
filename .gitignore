@@ -5,6 +5,8 @@
 
 # temp dirs created during build
 /build
+/build-*
+/integrations/deskbridge/.build/
 /dist
 /deps
 /tmp

@@ -1,0 +1,270 @@
+import AppKit
+import Foundation
+
+/// The whole point of the app: two hotkeys, each one making one Mac the owner of
+/// the M70.
+///
+/// Making a Mac primary is three steps in a strict order:
+///   1. the Mac losing the monitor software-disconnects it, so it has no ghost desktop
+///   2. the panel switches to the winning Mac's input
+///   3. the winning Mac software-reconnects it
+///
+/// Step 1 has to come first. If the input moves while the losing Mac still holds
+/// the display, that Mac can drop it out of WindowServer completely and lose the
+/// numeric id it needs to get the panel back later.
+@MainActor
+final class Switcher {
+    private let peer = Peer()
+
+    private(set) var panelSide: Side?
+    private(set) var panelError: String?
+    private(set) var localDisplay: SharedDisplay.State = .absent
+    private(set) var activity: String?
+
+    var isLinked: Bool { peer.isLinked }
+    var remoteDisplays: [DeskMonitor] { peer.remoteDisplays }
+    var onUpdate: (() -> Void)?
+
+    private var working = false
+    private var mismatchStreak = 0
+
+    func start() {
+        DistributedNotificationCenter.default().addObserver(
+            forName: switchNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] note in
+            guard let raw = note.object as? String, let side = Side(rawValue: raw) else { return }
+            Task { @MainActor in self?.makePrimary(side) }
+        }
+
+        peer.onRelease = { [weak self] in
+            await self?.handleReleaseRequest() ?? .success(())
+        }
+        peer.onTake = { [weak self] in
+            await self?.takeOver()
+        }
+        peer.onChange = { [weak self] in
+            Task { @MainActor in self?.onUpdate?() }
+        }
+        peer.start()
+
+        localDisplay = SharedDisplay.state()
+        Task { await refresh() }
+
+        Timer.scheduledTimer(withTimeInterval: Config.pollInterval, repeats: true) { [weak self] _ in
+            Task { @MainActor in await self?.refresh() }
+        }
+
+        NotificationCenter.default.addObserver(
+            forName: NSApplication.didChangeScreenParametersNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                self?.localDisplay = SharedDisplay.state()
+                self?.peer.publishState()
+                self?.onUpdate?()
+            }
+        }
+    }
+
+    // MARK: - Public entry points
+
+    /// Bound to a hotkey on both Macs. Whichever Mac receives the keypress runs
+    /// this, so the same two keys work no matter which screen the cursor is on.
+    func makePrimary(_ side: Side) {
+        guard !working else {
+            log("ignoring switch to \(side.rawValue); one is already running")
+            return
+        }
+        Task { await run(side) }
+    }
+
+    func refreshNow() {
+        Task { await refresh() }
+    }
+
+    // MARK: - Sequences
+
+    private func run(_ side: Side) async {
+        working = true
+        activity = "Switching to \(side.title)…"
+        onUpdate?()
+        defer {
+            working = false
+            activity = nil
+            onUpdate?()
+        }
+
+        if side == Config.side {
+            await claim()
+        } else {
+            await concede(to: side)
+        }
+        await refresh()
+    }
+
+    /// This Mac wants the monitor.
+    private func claim() async {
+        switch await peer.requestRelease() {
+        case .none:
+            log("no link to the other Mac; taking the monitor anyway")
+        case .success:
+            log("the other Mac let the monitor go")
+        case .failure(let error):
+            // Recoverable: the other Mac keeps a ghost desktop until its next
+            // switch, but its display id is still on disk, so nothing is lost.
+            log("the other Mac did not release cleanly: \(error.localizedDescription)")
+            panelError = "Other Mac did not release: \(error.localizedDescription)"
+        }
+        await takeOver()
+    }
+
+    /// Take the monitor without asking. Used after the other Mac has confirmed it
+    /// let go, and when it tells us over the link that it already has.
+    private func takeOver() async {
+        do {
+            try await MonitorInput.select(Config.side, force: true)
+            panelSide = Config.side
+            panelError = nil
+        } catch {
+            panelError = error.localizedDescription
+            log("could not move the panel: \(error.localizedDescription)")
+        }
+        await ensureAttached()
+        peer.publishState()
+    }
+
+    /// This Mac is giving the monitor away.
+    private func concede(to side: Side) async {
+        do {
+            try SharedDisplay.detach()
+            localDisplay = SharedDisplay.state()
+            panelError = nil
+        } catch {
+            panelError = error.localizedDescription
+            log("could not disconnect locally: \(error.localizedDescription)")
+        }
+
+        // Record the new owner immediately so the reconciler does not reattach
+        // this Mac while the other one is still taking over.
+        MonitorInput.setClaimed(side)
+        panelSide = side
+
+        if peer.isLinked {
+            // The other Mac moves the input and reconnects its own display. It
+            // knows this Mac has already let go, so it will not ask us to.
+            peer.sendTake()
+        } else {
+            log("no link to the other Mac; moving the panel from here")
+            do {
+                try await MonitorInput.select(side, force: true)
+            } catch {
+                panelError = error.localizedDescription
+            }
+        }
+        peer.publishState()
+    }
+
+    /// Answer to the other Mac's release request.
+    private func handleReleaseRequest() async -> Result<Void, Error> {
+        log("the other Mac asked for the monitor")
+        do {
+            try SharedDisplay.detach()
+            localDisplay = SharedDisplay.state()
+            onUpdate?()
+            return .success(())
+        } catch {
+            log("release failed: \(error.localizedDescription)")
+            return .failure(error)
+        }
+    }
+
+    /// Bring the panel back onto this Mac's desktop. An absent display means the
+    /// input only just moved and macOS has not hot-plugged it yet, so wait it out.
+    private func ensureAttached() async {
+        for _ in 0..<10 {
+            switch SharedDisplay.state() {
+            case .attached:
+                localDisplay = SharedDisplay.state()
+                onUpdate?()
+                return
+            case .detached:
+                do {
+                    try SharedDisplay.attach()
+                } catch {
+                    log("reconnect attempt failed: \(error.localizedDescription)")
+                }
+            case .absent:
+                break
+            }
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
+        }
+        localDisplay = SharedDisplay.state()
+        if !localDisplay.isAttached {
+            panelError = "The M70 did not come back on this Mac."
+        }
+        onUpdate?()
+    }
+
+    // MARK: - State
+
+    private func refresh() async {
+        localDisplay = SharedDisplay.state()
+        panelSide = MonitorInput.claimed() ?? peer.peerPanel
+        if !TizenRemote.isPaired {
+            panelError = "Not paired with the M70 — run Deskbridge --pair"
+        }
+        peer.publishState()
+        onUpdate?()
+        await reconcile()
+    }
+
+    /// Hold the display when claimed ownership says this Mac owns the panel, let
+    /// it go when it does not. Claimed ownership is `last-input`, kept in sync
+    /// over the peer link — not a live read from the panel.
+    ///
+    /// The handshake is what makes a switch fast and correctly ordered. This is
+    /// what makes it end up right anyway when the other Mac is asleep, unreachable,
+    /// or never got the message. Without it, a Mac that conceded stays disconnected
+    /// forever and the panel shows a source nobody is driving.
+    private func reconcile() async {
+        guard !working, let panel = panelSide else {
+            mismatchStreak = 0
+            return
+        }
+        // Nothing to correct if this Mac cannot see the panel at all.
+        if case .absent = localDisplay {
+            mismatchStreak = 0
+            return
+        }
+
+        let shouldHold = panel == Config.side
+        guard shouldHold != localDisplay.isAttached else {
+            mismatchStreak = 0
+            return
+        }
+
+        // A single disagreement right after a switch is usually still settling.
+        // Act only on one that survives the next poll.
+        mismatchStreak += 1
+        guard mismatchStreak >= 2 else { return }
+        mismatchStreak = 0
+
+        if shouldHold {
+            log("claim is this Mac but the display is disconnected here; reattaching")
+            await ensureAttached()
+        } else {
+            log("claim is the \(panel.title) but this Mac still holds the display; disconnecting")
+            do {
+                try SharedDisplay.detach()
+                localDisplay = SharedDisplay.state()
+                onUpdate?()
+            } catch {
+                log("could not disconnect: \(error.localizedDescription)")
+            }
+        }
+        peer.publishState()
+    }
+}

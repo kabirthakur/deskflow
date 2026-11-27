@@ -103,6 +103,7 @@ public:
   };
   struct Server
   {
+    inline static const auto CaptureSessionInput = QStringLiteral("server/captureSessionInput");
     inline static const auto ClipboardSize = QStringLiteral("server/clipboardSize");
     inline static const auto DefaultLockToComputerState = QStringLiteral("server/defaultLockToComputerState");
     inline static const auto DisableLockToComputer = QStringLiteral("server/disableLockToComputer");
@@ -321,6 +322,7 @@ private:
     , Security::KeySize
     , Security::TlsEnabled
     , Server::ClipboardSize
+    , Server::CaptureSessionInput
     , Server::DefaultLockToComputerState
     , Server::DisableLockToComputer
     , Server::EnableClipboard
@@ -370,6 +372,7 @@ private:
   // When checking the default values this list contains the ones that default to true.
   inline static const QStringList m_defaultTrueValues = {
       Core::UseHooks
+    , Server::CaptureSessionInput
     , Gui::CloseToTray
     , Gui::CloseReminder
     , Gui::LogExpanded
