@@ -1,41 +1,72 @@
-# Deskflow + Deskbridge deployment
+# Deploying Deskflow on the two Macs
 
-The production branch is `feat/deskbridge-production`. It combines current Deskflow
-with the monitor handoff previously developed in the separate Deskbridge repository.
+Branch: `feat/deskbridge-production`. The result is one app,
+`/Applications/Deskflow.app`, with monitor switching built in.
 
-## Install on either Mac
+## How a change reaches both Macs
 
-### Prebuilt DMG (recommended)
+1. The change is pushed to `feat/deskbridge-production`.
+2. GitHub builds the app, tests the encrypted link and publishes it as the
+   **macos-latest** release (workflow **macOS app**, in the repository's Actions
+   tab). A failed build publishes nothing, so the Macs keep the working version.
+3. On each Mac, run the update command below.
 
-Download `dist/Deskflow-Deskbridge-macos-arm64.dmg` from this branch and open it.
-Double-click **Install Personal Mac.command** or **Install Work Mac.command**. This
-path does not compile anything and does not require Xcode, CMake, Qt, or Swift.
+## 1. Install or update (both Macs)
 
-Cursor can install the work-Mac package from a cloned checkout with:
+No compiler needed. Use `--work` or `--personal` the first time:
 
 ```bash
-open dist/Deskflow-Deskbridge-macos-arm64.dmg
+curl -fsSL https://raw.githubusercontent.com/kabirthakur/deskflow/feat/deskbridge-production/scripts/update-macos.sh -o /tmp/deskflow-update.sh && bash /tmp/deskflow-update.sh --work
 ```
 
-Then run **Install Work Mac.command** from the mounted image.
+It downloads the newest build, checks it, installs it, waits for you to turn on
+Accessibility, and runs the checks. If you already have that build it does nothing.
 
-### Build from source
+To have Cursor on the work Mac do it, paste this:
+
+```text
+Install or update Deskflow on this work Mac. The live code is the
+feat/deskbridge-production branch of github.com/kabirthakur/deskflow. Do not build
+anything, and do not use older scripts or disk images from the local checkout.
+1. Remind me to turn Deskflow on under Privacy & Security > Accessibility as soon
+   as the installer finishes. Then run this with a timeout of at least 10 minutes:
+   curl -fsSL https://raw.githubusercontent.com/kabirthakur/deskflow/feat/deskbridge-production/scripts/update-macos.sh -o /tmp/deskflow-update.sh && bash /tmp/deskflow-update.sh --work
+   If macOS or company security blocks it, or it asks for a password, stop and let
+   me handle it.
+2. Show me all of the output, then the last 40 lines of ~/.deskbridge/deskbridge.log.
+Rules: there must be only one app (Deskflow). Do not delete, edit or copy anything
+in ~/.deskbridge yourself. Do not get around any macOS or company security prompt,
+and do not change firewall or management settings. Do not commit or push. If
+anything fails, report it and stop instead of changing code.
+```
+
+## 2. Build on the personal Mac instead (optional)
+
+For trying a change before pushing it. Needs Xcode and
+`brew install cmake qt openssl@3`.
 
 ```bash
-git clone --branch feat/deskbridge-production https://github.com/kabirthakur/deskflow.git Deskflow
-cd Deskflow
-./scripts/deploy-macos.sh --personal  # personal Mac
-./scripts/deploy-macos.sh --work      # work Mac
+./scripts/deploy-macos.sh --personal
 ./scripts/verify-macos.sh
 ```
 
-The deploy script builds and installs `/Applications/Deskflow.app`, installs
-`/Applications/Deskbridge.app`, and registers Deskbridge as a login agent. It keeps
-existing Deskflow settings and `~/.deskbridge` state intact.
+This also writes `dist/Deskflow-macos-arm64.dmg`, which can be AirDropped to the
+work Mac and installed with **Install Work Mac.command**. Compiler output goes to
+`build-deploy/build.log`.
 
-On first install, approve Accessibility and Local Network access. The personal Mac
-also needs the Samsung M70 pairing prompt and may request an administrator password
-to add the inbound firewall rule.
+## 3. On each Mac, once
+
+- Turn Deskflow on under **Privacy & Security > Accessibility**. Because the app is
+  not signed with an Apple developer certificate, macOS asks again after each new
+  build; the installer clears the outdated entry.
+- Allow **Local Network** access.
+- If the monitor is not paired, choose **Desk Control > Pair Monitor**.
+
+## 4. Check it really works
+
+With both Macs running, the Deskflow menu should show the encrypted link as
+connected. Press ⌃⌥⌘1 and ⌃⌥⌘2 and watch the monitor change input each time. The
+scripts cannot check the physical screen.
 
 ## Logitech MX Master / Logi Options+
 
@@ -50,15 +81,15 @@ that discarded `mousebutton(N)` rules.
 
 ## Phone stream deck
 
-Phone control runs on the personal Mac over HTTPS. In the Deskbridge menu, choose
-**Copy Phone Control Link**, open that link on the old phone, accept the one-time
+Phone control runs on the personal Mac over HTTPS. Choose **Desk Control > Copy
+Phone Control Link**, open that link on the old phone, accept the one-time
 self-signed certificate warning, and add the page to the home screen.
 
 The enrollment URL contains a 256-bit secret. After enrollment the server removes it
 from the address bar and stores it in a Secure, HttpOnly, SameSite cookie. The page
 can only switch between Personal/HDMI2 and Work/USB-C; it cannot execute arbitrary
 commands. Revoke enrolled phones by deleting `~/.deskbridge/control-token` and
-restarting Deskbridge.
+restarting Deskflow.
 
 ## Secrets and machine-specific state
 

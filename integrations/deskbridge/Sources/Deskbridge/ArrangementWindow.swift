@@ -6,7 +6,7 @@ import Foundation
 /// from that macOS layout so monitors on the same Mac start out where macOS has
 /// them, with the other Mac's group set to the right.
 @MainActor
-final class ArrangementController: NSWindowController, NSWindowDelegate {
+final class ArrangementController: NSWindowController {
     private let canvas = ArrangementCanvas()
     private let status = NSTextField(wrappingLabelWithString: "")
     private var local: [DeskMonitor] = []
@@ -23,7 +23,6 @@ final class ArrangementController: NSWindowController, NSWindowDelegate {
         window.title = "Arrange Desk"
         window.minSize = NSSize(width: 680, height: 440)
         super.init(window: window)
-        window.delegate = self
         window.isReleasedWhenClosed = false
         installContents()
         window.center()
@@ -32,10 +31,11 @@ final class ArrangementController: NSWindowController, NSWindowDelegate {
     @available(*, unavailable)
     required init?(coder: NSCoder) { nil }
 
+    /// The helper stays an accessory process so it never adds a Dock icon.
     func show() {
-        NSApp.setActivationPolicy(.regular)
+        NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
-        NSApp.activate()
+        window?.orderFrontRegardless()
     }
 
     func update(local: [DeskMonitor], remote: [DeskMonitor], linked: Bool) {
@@ -44,10 +44,6 @@ final class ArrangementController: NSWindowController, NSWindowDelegate {
         self.linked = linked
         canvas.seed(local: local, remote: remote)
         status.stringValue = summary()
-    }
-
-    func windowWillClose(_ notification: Notification) {
-        NSApp.setActivationPolicy(.accessory)
     }
 
     private func installContents() {

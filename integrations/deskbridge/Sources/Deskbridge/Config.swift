@@ -64,8 +64,15 @@ enum Config {
 
     // MARK: - Local files
 
+    /// The folder name predates the merge into Deskflow and is kept so pairing,
+    /// keys and pins carry over. The environment override lets the build run its
+    /// TLS self-test without touching the real files.
     static let supportDirectory: URL = {
-        FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".deskbridge", isDirectory: true)
+        if let override = ProcessInfo.processInfo.environment["DESKFLOW_DESK_DIR"], !override.isEmpty {
+            return URL(fileURLWithPath: override, isDirectory: true)
+        }
+        return FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent(".deskbridge", isDirectory: true)
     }()
 
     static var displayIDFile: URL { supportDirectory.appendingPathComponent("display-id") }
@@ -100,7 +107,7 @@ enum Config {
 
 }
 
-/// Lets `Deskbridge --personal` / `--work` drive the running menu bar app, so a
+/// Lets `deskflow-desk-control --personal` / `--work` drive the running helper, so a
 /// switch can be triggered from a shell, a Shortcut, or anything else.
 let switchNotification = Notification.Name("com.kabir.deskbridge.makePrimary")
 

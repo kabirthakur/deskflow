@@ -140,9 +140,8 @@ int main(int argc, char *argv[])
     return 1;
   }
 
-  if (!checkMacAssistiveDevices()) {
-    return 1;
-  }
+  if (!checkMacAssistiveDevices())
+    qWarning("Accessibility is not enabled yet; Deskflow will stay open so permission can be granted.");
 #endif
 
   // --no-reset

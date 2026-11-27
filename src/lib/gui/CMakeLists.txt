@@ -17,6 +17,8 @@ add_library(${target} STATIC
   ${platform_sources}
   ComputerSetupModel.cpp
   ComputerSetupModel.h
+  DeskControl.cpp
+  DeskControl.h
   Diagnostic.cpp
   Diagnostic.h
   FileTail.cpp

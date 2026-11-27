@@ -282,7 +282,7 @@ final class Peer: @unchecked Sendable {
         switch message.type {
         case "hello":
             guard let side = message.side.flatMap(Side.init(rawValue:)) else {
-                refuse("its hello named no side, so it is not this version of Deskbridge")
+                refuse("its hello named no side, so it is not this version of desk control")
                 return
             }
             guard side != Config.side else {

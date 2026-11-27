@@ -37,6 +37,10 @@ namespace Ui {
 class MainWindow;
 }
 
+namespace deskflow::gui {
+class DeskControl;
+}
+
 namespace deskflow::gui::ipc {
 class DaemonIpcClient;
 }
@@ -147,6 +151,11 @@ private:
 
   bool canRunCore() const;
 
+  void setupDeskControl();
+#ifdef Q_OS_MACOS
+  void waitForAccessibility();
+#endif
+
   /**
    * @brief trustedFingerprintDatabase get the FingerprintDatabase for the trusted clients or trusted servers.
    * @return The path to the trusted fingerprint file
@@ -170,8 +179,10 @@ private:
   bool m_secureSocket = false;
   bool m_saveOnExit = true;
   bool m_clientErrorVisible = false;
+  bool m_waitingForAccessibility = false;
   ServerConfig m_serverConfig;
   deskflow::gui::CoreProcess m_coreProcess;
+  deskflow::gui::DeskControl *m_deskControl = nullptr; //!< macOS only
   QSet<QString> m_ignoredClients;
   bool m_newClientPromptShowing = false;
   bool m_serverConfigDialogVisible = false;
@@ -189,6 +200,7 @@ private:
   QMenu *m_menuFile = nullptr;
   QMenu *m_menuEdit = nullptr;
   QMenu *m_menuView = nullptr;
+  QMenu *m_menuDesk = nullptr;
   QMenu *m_menuHelp = nullptr;
 
   // Window Actions

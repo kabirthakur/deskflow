@@ -24,6 +24,7 @@
 #include "common/Settings.h"
 #include "common/UrlConstants.h"
 #include "common/VersionInfo.h"
+#include "gui/DeskControl.h"
 #include "gui/Messages.h"
 #include "gui/TlsUtility.h"
 #include "gui/core/CoreProcess.h"
@@ -35,7 +36,9 @@
 #include <QCheckBox>
 #include <QCloseEvent>
 #include <QComboBox>
+#include <QCoreApplication>
 #include <QDesktopServices>
+#include <QDir>
 #include <QFileDialog>
 #include <QLocalServer>
 #include <QLocalSocket>
@@ -70,6 +73,7 @@ MainWindow::MainWindow()
       m_menuFile{new QMenu(this)},
       m_menuEdit{new QMenu(this)},
       m_menuView{new QMenu(this)},
+      m_menuDesk{new QMenu(this)},
       m_menuHelp{new QMenu(this)},
       m_actionAbout{new QAction(this)},
       m_actionMinimize{new QAction(this)},
@@ -130,6 +134,7 @@ MainWindow::MainWindow()
   QLocalServer::removeServer(m_guiSocketName);
   m_guiDupeChecker->listen(m_guiSocketName);
 
+  setupDeskControl();
   createMenuBar();
   setupControls();
   updateText();
@@ -164,6 +169,9 @@ MainWindow::MainWindow()
   // Route native quits (Cmd+Q / Apple menu Quit / Dock "Quit") to the usual close-to-tray decision instead.
   installQuitHandler([this] { return !maybeHideToTray(); });
 #endif
+
+  if (m_deskControl)
+    m_deskControl->start();
 }
 MainWindow::~MainWindow()
 {
@@ -174,6 +182,11 @@ MainWindow::~MainWindow()
 
   m_guiDupeChecker->close();
   m_coreProcess.cleanup();
+
+  if (m_deskControl) {
+    m_deskControl->disconnect(this);
+    m_deskControl->stop();
+  }
 }
 
 void MainWindow::restoreWindow()
@@ -660,10 +673,57 @@ void MainWindow::open()
     qDebug() << "skipping check for new version, disabled";
   }
 
+#ifdef Q_OS_MACOS
+  if (!AXIsProcessTrusted()) {
+    waitForAccessibility();
+    return;
+  }
+#endif
+
   if (Settings::value(Settings::Gui::AutoStartCore).toBool()) {
     startCore();
   }
 }
+
+void MainWindow::setupDeskControl()
+{
+  if (!deskflow::platform::isMac())
+    return;
+
+  const auto program =
+      QDir::cleanPath(QCoreApplication::applicationDirPath() + QStringLiteral("/../Helpers/deskflow-desk-control"));
+  m_deskControl = new deskflow::gui::DeskControl(program, this);
+  connect(m_deskControl, &deskflow::gui::DeskControl::phoneLinkCopied, this, [this] {
+    showAndActivate();
+    QMessageBox::information(
+        this, kAppName, tr("The phone control link was copied. It contains a private key, so only open it on your phone.")
+    );
+  });
+}
+
+#ifdef Q_OS_MACOS
+void MainWindow::waitForAccessibility()
+{
+  // The core cannot capture or post input without this permission. Stay open and
+  // start it as soon as the permission is granted.
+  m_waitingForAccessibility = true;
+  qWarning("waiting for Accessibility permission: System Settings > Privacy & Security > Accessibility");
+  showAndActivate();
+
+  auto *timer = new QTimer(this);
+  connect(timer, &QTimer::timeout, this, [this, timer] {
+    if (!AXIsProcessTrusted())
+      return;
+    timer->stop();
+    timer->deleteLater();
+    m_waitingForAccessibility = false;
+    qInfo("Accessibility permission granted");
+    if (Settings::value(Settings::Gui::AutoStartCore).toBool() && !m_coreProcess.isStarted())
+      startCore();
+  });
+  timer->start(1000);
+}
+#endif
 
 void MainWindow::createMenuBar()
 {
@@ -684,6 +744,10 @@ void MainWindow::createMenuBar()
   menuBar->addMenu(m_menuFile);
   menuBar->addMenu(m_menuEdit);
   menuBar->addMenu(m_menuView);
+  if (m_deskControl) {
+    m_menuDesk->addActions(m_deskControl->actions());
+    menuBar->addMenu(m_menuDesk);
+  }
   menuBar->addMenu(m_menuHelp);
 
   setMenuBar(menuBar);
@@ -697,6 +761,11 @@ void MainWindow::setupTrayIcon()
   );
   trayMenu->insertSeparator(m_actionMinimize);
   trayMenu->insertSeparator(m_actionTrayQuit);
+  if (m_deskControl) {
+    // The same actions as the menu bar, listed directly in the tray menu.
+    trayMenu->insertActions(m_actionMinimize, m_deskControl->actions());
+    trayMenu->insertSeparator(m_actionMinimize);
+  }
   m_trayIcon->setContextMenu(trayMenu);
 
   setTrayIcon();
@@ -924,7 +993,9 @@ void MainWindow::closeEvent(QCloseEvent *event)
 
   if (m_saveOnExit) {
     Settings::setValue(Settings::Gui::WindowGeometry, geometry());
-    Settings::setValue(Settings::Gui::AutoStartCore, m_coreProcess.isStarted());
+    // While waiting for permission the core cannot be running, so keep the saved choice.
+    if (!m_waitingForAccessibility)
+      Settings::setValue(Settings::Gui::AutoStartCore, m_coreProcess.isStarted());
   }
   qDebug() << "quitting application";
 
@@ -1084,7 +1155,10 @@ void MainWindow::updateText()
   m_menuFile->setTitle(tr("&File"));
   m_menuEdit->setTitle(tr("&Edit"));
   m_menuView->setTitle(tr("&View"));
+  m_menuDesk->setTitle(tr("&Desk Control"));
   m_menuHelp->setTitle(tr("&Help"));
+  if (m_deskControl)
+    m_deskControl->retranslate();
 
   m_actionMinimize->setText(tr("&Minimize to tray"));
   m_actionQuit->setText(tr("&Quit"));

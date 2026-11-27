@@ -2,10 +2,10 @@
 import PackageDescription
 
 let package = Package(
-    name: "Deskbridge",
-    platforms: [.macOS(.v14)],
+    name: "DeskflowDeskControl",
+    platforms: [.macOS(.v15)],
     products: [
-        .executable(name: "Deskbridge", targets: ["Deskbridge"])
+        .executable(name: "deskflow-desk-control", targets: ["DeskflowDeskControl"])
     ],
     dependencies: [
         // Pinned so a Mac whose Swift is 6.0 can still resolve the package.
@@ -14,7 +14,7 @@ let package = Package(
     ],
     targets: [
         .executableTarget(
-            name: "Deskbridge",
+            name: "DeskflowDeskControl",
             dependencies: [
                 .product(name: "X509", package: "swift-certificates")
             ],

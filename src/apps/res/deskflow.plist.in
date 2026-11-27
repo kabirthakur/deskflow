@@ -41,7 +41,12 @@
 
 	<!-- Local Lan Entitlements -->
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>This app uses local network permissions for communication between a Deskflow server and clients.</string>
+	<string>Deskflow uses the local network for encrypted keyboard, mouse, monitor, and phone-control communication between your devices.</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_deskbridge._tcp</string>
+		<string>_deskbridge-control._tcp</string>
+	</array>
 	<key>com.apple.security.networking.local</key>
 	<true/>
 

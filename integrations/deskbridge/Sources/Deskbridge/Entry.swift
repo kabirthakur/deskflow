@@ -1,19 +1,24 @@
 import AppKit
 
+/// The desk control helper that Deskflow bundles and runs. It has no menu bar item
+/// or Dock icon of its own; Deskflow's menus drive it through `HostChannel`.
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let switcher = Switcher()
     private let hotkeys = Hotkeys()
     private let arrangement = ArrangementController()
-    private var menuBar: MenuBar?
+    private let host = HostChannel()
     private var controlServer: ControlServer?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        log("Deskbridge starting as the \(Config.side.title)")
+        log("desk control starting as the \(Config.side.title)")
         if !SharedDisplay.isSupported {
             log("SkyLight is unavailable; software disconnect will not work on this macOS build")
         }
+        // An old standalone Deskbridge would hold the ports and hotkeys.
+        LegacyDeskbridge.retire()
 
+        switcher.onUpdate = { [weak self] in self?.render() }
         switcher.start()
         if Config.side == .personal {
             do {
@@ -26,25 +31,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 log("could not start phone control: \(error.localizedDescription)")
             }
         }
-        menuBar = MenuBar(switcher: switcher, controlURL: controlServer?.enrollmentURL) { [weak self] in
-            self?.arrangement.show()
-        }
-        switcher.onUpdate = { [weak self] in
-            guard let self else { return }
-            self.menuBar?.render()
-            self.arrangement.update(
-                local: DisplayInventory.local(),
-                remote: self.switcher.remoteDisplays,
-                linked: self.switcher.isLinked
-            )
-        }
-        menuBar?.render()
-        arrangement.update(
-            local: DisplayInventory.local(),
-            remote: switcher.remoteDisplays,
-            linked: switcher.isLinked
-        )
-        arrangement.show()
 
         hotkeys.install([
             .init(keyCode: Hotkeys.keyOne, modifiers: Hotkeys.controlOptionCommand) { [weak self] in
@@ -54,6 +40,47 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self?.switcher.makePrimary(.work)
             }
         ])
+
+        render()
+        host.listen(
+            onCommand: { [weak self] command in
+                Task { @MainActor in self?.handle(command) }
+            },
+            onClose: {
+                // Deskflow quit or died. Never outlive it.
+                log("Deskflow closed the connection; stopping desk control")
+                exit(0)
+            }
+        )
+    }
+
+    private func handle(_ command: String) {
+        switch command {
+        case "personal": switcher.makePrimary(.personal)
+        case "work": switcher.makePrimary(.work)
+        case "arrange": arrangement.show()
+        case "pair": switcher.pairMonitor()
+        default: log("unknown command from Deskflow: \(command)")
+        }
+    }
+
+    private func render() {
+        arrangement.update(
+            local: DisplayInventory.local(),
+            remote: switcher.remoteDisplays,
+            linked: switcher.isLinked
+        )
+        host.publish(HostStatus(
+            side: Config.side.rawValue,
+            panel: switcher.panelSide?.rawValue,
+            linked: switcher.isLinked,
+            display: SharedDisplay.describe(),
+            paired: TizenRemote.isPaired,
+            busy: switcher.activity != nil,
+            activity: switcher.activity,
+            problem: switcher.panelError,
+            phoneURL: controlServer?.enrollmentURL.absoluteString
+        ))
     }
 }
 
@@ -64,10 +91,13 @@ enum Entry {
 
     @MainActor
     static func main() {
-        if let command = CommandLine.arguments.dropFirst().first {
+        let command = CommandLine.arguments.dropFirst().first ?? ""
+        guard command == "--embedded" else {
             runCommand(command)
             return
         }
+        // A closed pipe must not kill the process before it can exit cleanly.
+        signal(SIGPIPE, SIG_IGN)
         let app = NSApplication.shared
         delegate = AppDelegate()
         app.delegate = delegate
@@ -75,14 +105,23 @@ enum Entry {
         app.run()
     }
 
-    /// Diagnostics, so the moving parts can be checked one at a time from a shell
-    /// instead of through the menu bar. Detached because the main thread blocks on
-    /// the semaphore below.
+    /// Diagnostics, so the moving parts can be checked one at a time from a shell.
+    /// Detached because the main thread blocks on the semaphore below.
     private static func runCommand(_ command: String) {
         if command == "--displays" {
             // On the main thread. Hopping to the main actor from the detached task
             // below deadlocks, because this function is already blocking the main thread.
             printDisplays(DisplayInventory.local())
+            return
+        }
+        if command == "--tls-selftest" {
+            do {
+                try TLSSelfTest.run()
+                print("TLS self-test passed")
+            } catch {
+                print("TLS self-test FAILED: \(error.localizedDescription)")
+                exit(1)
+            }
             return
         }
         let done = DispatchSemaphore(value: 0)
@@ -94,13 +133,9 @@ enum Entry {
                 print("TLS peer pin: \(PeerTrust.pinned ?? "none yet")")
                 print("SkyLight:     \(SharedDisplay.isSupported ? "available" : "MISSING")")
                 print("M70 here:     \(SharedDisplay.describe())")
-                print("LAN remote:   \(TizenRemote.isPaired ? "paired" : "NOT PAIRED — run --pair")")
+                print("LAN remote:   \(TizenRemote.isPaired ? "paired" : "NOT PAIRED — use Desk Control > Pair Monitor")")
                 print("claimed:      \(MonitorInput.claimed()?.title ?? "none yet (press a hotkey once)")")
                 print("keys:         personal=\(Config.tizenKeyPersonal)  work=\(Config.tizenKeyWork)")
-                if Config.side == .personal,
-                   let server = try? ControlServer(onSwitch: { _ in }) {
-                    print("phone:        \(server.enrollmentURL.absoluteString)")
-                }
             case "--control-url":
                 guard Config.side == .personal else {
                     print("phone control runs on the Personal Mac")
@@ -119,7 +154,7 @@ enum Entry {
                 do { try SharedDisplay.attach(); print("attached; \(SharedDisplay.describe())") }
                 catch { print("failed: \(error.localizedDescription)") }
             case "--pair":
-                print("Approve the prompt on the M70 now. Waiting up to 60s…")
+                print("Approve the prompt on the M70 now. Waiting up to 90s…")
                 do { try await TizenRemote.pair(); print("paired with the M70") }
                 catch { print("failed: \(error.localizedDescription)") }
             case "--toggle":
@@ -138,9 +173,9 @@ enum Entry {
                 DistributedNotificationCenter.default().postNotificationName(
                     switchNotification, object: side.rawValue, deliverImmediately: true
                 )
-                print("asked the running Deskbridge to make the \(side.title) primary")
+                print("asked the running Deskflow to make the \(side.title) primary")
             default:
-                print("usage: Deskbridge [--status | --control-url | --displays | --personal | --work | --detach | --attach | --toggle | --select-personal | --select-work | --pair]")
+                print("This helper is started by Deskflow. Diagnostics: deskflow-desk-control [--status | --tls-selftest | --control-url | --displays | --personal | --work | --detach | --attach | --toggle | --select-personal | --select-work | --pair]")
             }
             done.signal()
         }

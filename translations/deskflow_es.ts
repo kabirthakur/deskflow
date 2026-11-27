@@ -615,8 +615,16 @@ Do you want to connect to the server?
         <translation type="unfinished">Desconectar</translation>
     </message>
     <message>
+        <source>The phone control link was copied. It contains a private key, so only open it on your phone.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>%1 Connection Error</source>
         <translation>%1 Error de conexión</translation>
+    </message>
+    <message>
+        <source>&amp;Desk Control</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Invalid Computer Name</source>
@@ -1402,6 +1410,62 @@ Al habilitar esta opción, se deshabilitará la interfaz gráfica de usuario (GU
     <message>
         <source>Encryption Disabled</source>
         <translation type="unfinished">Cifrado deshabilitado</translation>
+    </message>
+</context>
+<context>
+    <name>deskflow::gui::DeskControl</name>
+    <message>
+        <source>Switch Monitor to Personal Mac (⌃⌥⌘1)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Switch Monitor to Work Mac (⌃⌥⌘2)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Arrange Displays…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Pair Monitor…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Copy Phone Control Link</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Open Desk Control Log</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Personal Mac</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Work Mac</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>unknown</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>other Mac connected</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>other Mac offline</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Monitor: %1 · %2</source>
+        <extracomment>%1 is the Mac the monitor is showing, %2 is the connection state</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Desk control is not running</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>

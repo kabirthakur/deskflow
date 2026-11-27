@@ -81,8 +81,25 @@ final class Switcher {
         Task { await run(side) }
     }
 
-    func refreshNow() {
-        Task { await refresh() }
+    /// One-time approval on the monitor, started from Deskflow's menu.
+    func pairMonitor() {
+        guard !working else { return }
+        working = true
+        activity = "Approve the prompt on the monitor…"
+        onUpdate?()
+        Task {
+            do {
+                try await TizenRemote.pair()
+                panelError = nil
+                log("paired with the M70")
+            } catch {
+                panelError = "Pairing failed: \(error.localizedDescription)"
+                log("pairing failed: \(error.localizedDescription)")
+            }
+            working = false
+            activity = nil
+            await refresh()
+        }
     }
 
     // MARK: - Sequences
@@ -214,7 +231,7 @@ final class Switcher {
         localDisplay = SharedDisplay.state()
         panelSide = MonitorInput.claimed() ?? peer.peerPanel
         if !TizenRemote.isPaired {
-            panelError = "Not paired with the M70 — run Deskbridge --pair"
+            panelError = "Not paired with the monitor — choose Pair Monitor"
         }
         peer.publishState()
         onUpdate?()

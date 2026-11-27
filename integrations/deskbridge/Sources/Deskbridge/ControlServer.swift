@@ -127,7 +127,7 @@ final class ControlServer: @unchecked Sendable {
         }
 
         guard authorized(cookie: headers["cookie"]) else {
-            respond(connection, status: "401 Unauthorized", body: "Open the enrollment URL from Deskbridge on the Personal Mac.")
+            respond(connection, status: "401 Unauthorized", body: "Choose Copy Phone Control Link in Deskflow on the Personal Mac, then open it here.")
             return
         }
 
@@ -192,10 +192,10 @@ final class ControlServer: @unchecked Sendable {
         <!doctype html><html lang="en"><head>
         <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
         <meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-        <meta name="theme-color" content="#0b1020"><title>Deskbridge</title>
+        <meta name="theme-color" content="#0b1020"><title>Deskflow Desk Control</title>
         <style>
         *{box-sizing:border-box}body{margin:0;min-height:100vh;background:#0b1020;color:#fff;font:600 18px system-ui,-apple-system,sans-serif;display:grid;place-items:center;padding:calc(24px + env(safe-area-inset-top)) 24px calc(24px + env(safe-area-inset-bottom))}.deck{width:min(680px,100%)}h1{font-size:clamp(30px,8vw,54px);margin:0 0 8px}.status{color:#aab4d0;margin:0 0 28px}.buttons{display:grid;grid-template-columns:repeat(2,1fr);gap:18px}form{margin:0}button{width:100%;min-height:42vh;border:0;border-radius:28px;color:#fff;font:700 clamp(24px,7vw,44px) system-ui;box-shadow:0 18px 50px #0008;touch-action:manipulation}button:active{transform:scale(.97)}.personal{background:linear-gradient(145deg,#6254ff,#8a4dff)}.work{background:linear-gradient(145deg,#087fce,#00a9a0)}small{display:block;font-size:15px;opacity:.72;margin-top:12px}@media(max-width:560px){.buttons{grid-template-columns:1fr}button{min-height:30vh}}
-        </style></head><body><main class="deck"><h1>Deskbridge</h1>\(status)<div class="buttons">
+        </style></head><body><main class="deck"><h1>Deskflow</h1>\(status)<div class="buttons">
         <form method="post" action="/switch/personal"><button class="personal">Personal<small>HDMI 2</small></button></form>
         <form method="post" action="/switch/work"><button class="work">Work<small>USB-C</small></button></form>
         </div></main></body></html>

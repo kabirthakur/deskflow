@@ -575,8 +575,16 @@ Do you want to connect to the server?
         <translation>Отключиться</translation>
     </message>
     <message>
+        <source>The phone control link was copied. It contains a private key, so only open it on your phone.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>&lt;p&gt;Failed to connect to the server &apos;%1&apos;.&lt;/p&gt;&lt;p&gt;A Client with your name is already connected to the server.&lt;/p&gt;Please ensure that you&apos;re using a unique name and that only a single instance of the client process is running.&lt;/p&gt;</source>
         <translation>&lt;p&gt;Не удалось подключиться к серверу &apos;%1&apos;.&lt;/p&gt;&lt;p&gt;Клиент с таким именем уже подключен к серверу.&lt;/p&gt;Убедитесь, что вы используете уникальное имя и запущен только один процесс клиента.&lt;/p&gt;</translation>
+    </message>
+    <message>
+        <source>&amp;Desk Control</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>View &amp;Help</source>
@@ -1401,6 +1409,62 @@ Enabling this setting will disable the server config GUI.</source>
     <message>
         <source>Encryption Disabled</source>
         <translation>Шифрование отключено</translation>
+    </message>
+</context>
+<context>
+    <name>deskflow::gui::DeskControl</name>
+    <message>
+        <source>Switch Monitor to Personal Mac (⌃⌥⌘1)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Switch Monitor to Work Mac (⌃⌥⌘2)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Arrange Displays…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Pair Monitor…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Copy Phone Control Link</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Open Desk Control Log</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Personal Mac</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Work Mac</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>unknown</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>other Mac connected</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>other Mac offline</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Monitor: %1 · %2</source>
+        <extracomment>%1 is the Mac the monitor is showing, %2 is the connection state</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Desk control is not running</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>

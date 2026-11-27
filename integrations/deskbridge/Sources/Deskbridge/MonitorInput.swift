@@ -121,7 +121,7 @@ enum TizenRemote {
             }
             try? await Task.sleep(nanoseconds: 2_000_000_000)
         }
-        throw lastError ?? Failure("The M70 never approved Deskbridge.")
+        throw lastError ?? Failure("The monitor never approved the connection.")
     }
 
     /// - Parameter pairingWindow: how long to wait for the on-screen approval when no
@@ -129,8 +129,9 @@ enum TizenRemote {
     ///   prompt nobody is looking at.
     private static func send(_ key: String?, pairingWindow: TimeInterval) async throws {
         guard isPaired || pairingWindow > 0 else {
-            throw Failure("Not paired with the M70 yet. Run Deskbridge --pair once.")
+            throw Failure("Not paired with the monitor yet. Choose Pair Monitor in the Desk Control menu.")
         }
+        // Keep this name: the monitor's saved approval is tied to it.
         let name = Data("Deskbridge".utf8).base64EncodedString()
         var url = "wss://\(Config.tizenHost):8002/api/v2/channels/samsung.remote.control?name=\(name)"
         if let saved = try? String(contentsOf: tokenFile, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines),
@@ -169,7 +170,7 @@ enum TizenRemote {
             }
         }
         guard allowed else {
-            throw Failure("The M70 did not accept Deskbridge. Approve the prompt on the monitor.")
+            throw Failure("The monitor did not accept the connection. Approve the prompt on the monitor.")
         }
         guard let key else { return }
 

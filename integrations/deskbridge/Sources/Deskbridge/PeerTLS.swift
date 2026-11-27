@@ -10,13 +10,25 @@ import X509
 /// machine that merely shares the LAN cannot take the place of the other Mac.
 enum PeerTLS {
     static func parameters() throws -> NWParameters {
+        try mutualParameters { PeerTrust.allow($0) }
+    }
+
+    /// Accepts only this Mac's own certificate. Used by `TLSSelfTest`.
+    static func selfTestParameters() throws -> NWParameters {
+        let own = fingerprint(try material().certificateDER)
+        return try mutualParameters { PeerTrust.leafFingerprint($0) == own }
+    }
+
+    private static func mutualParameters(
+        verify: @escaping @Sendable (sec_trust_t) -> Bool
+    ) throws -> NWParameters {
         let identity = try localIdentity()
         let tls = NWProtocolTLS.Options()
         sec_protocol_options_set_min_tls_protocol_version(tls.securityProtocolOptions, .TLSv12)
         sec_protocol_options_set_local_identity(tls.securityProtocolOptions, identity)
         sec_protocol_options_set_peer_authentication_required(tls.securityProtocolOptions, true)
         sec_protocol_options_set_verify_block(tls.securityProtocolOptions, { _, trust, complete in
-            complete(PeerTrust.allow(trust))
+            complete(verify(trust))
         }, DispatchQueue(label: "com.kabir.deskbridge.tls"))
 
         let params = NWParameters(tls: tls, tcp: NWProtocolTCP.Options())
@@ -105,22 +117,11 @@ enum PeerTLS {
         log("created a TLS identity for this Mac")
     }
 
-    /// Network.framework wants a `SecIdentity`. The key and certificate are
-    /// re-imported on each launch with an access list that matches any binary,
-    /// because install re-signs the app and a path-based keychain entry would
-    /// start prompting after every update.
+    /// Network.framework wants a `SecIdentity`. It is built in memory from the
+    /// saved key and certificate, so nothing goes through the keychain. Adding the
+    /// key to the keychain failed on the work Mac with errSecParam (-50), and a
+    /// PKCS#12 import returned no identity for this key.
     private static func importIdentity(_ material: Material) throws -> sec_identity_t {
-        let tag = Data("com.kabir.deskbridge.peer".utf8)
-        let label = "Deskbridge Peer"
-        SecItemDelete([
-            kSecClass as String: kSecClassKey,
-            kSecAttrApplicationTag as String: tag
-        ] as CFDictionary)
-        SecItemDelete([
-            kSecClass as String: kSecClassCertificate,
-            kSecAttrLabel as String: label
-        ] as CFDictionary)
-
         let privateKey = try P256.Signing.PrivateKey(pemRepresentation: material.keyPEM)
         var keyError: Unmanaged<CFError>?
         guard let key = SecKeyCreateWithData(
@@ -134,55 +135,15 @@ enum PeerTLS {
         ) else {
             throw Failure("Could not read the TLS private key\(keyError.map { ": \($0.takeRetainedValue().localizedDescription)" } ?? "").")
         }
-
-        let certificate = try Certificate(pemEncoded: material.certificatePEM)
-        let der = Data(try certificate.serializeAsPEM().derBytes)
-        guard let secCertificate = SecCertificateCreateWithData(nil, der as CFData) else {
+        guard let certificate = SecCertificateCreateWithData(nil, material.certificateDER as CFData) else {
             throw Failure("Could not read the TLS certificate.")
         }
-
-        var trusted: SecTrustedApplication?
-        guard SecTrustedApplicationCreateFromPath(nil, &trusted) == errSecSuccess, let trusted else {
-            throw Failure("Could not build a keychain access list for the TLS key.")
+        // Returns nil if the key does not belong to the certificate.
+        guard let identity = SecIdentityCreate(nil, certificate, key),
+              let wrapped = sec_identity_create(identity) else {
+            throw Failure("Could not build the TLS identity.")
         }
-        var access: SecAccess?
-        guard SecAccessCreate("Deskbridge" as CFString, [trusted] as CFArray, &access) == errSecSuccess, let access else {
-            throw Failure("Could not build keychain access for the TLS key.")
-        }
-
-        let keyStatus = SecItemAdd([
-            kSecClass as String: kSecClassKey,
-            kSecAttrApplicationTag as String: tag,
-            kSecAttrLabel as String: label,
-            kSecValueRef as String: key,
-            kSecAttrAccess as String: access
-        ] as CFDictionary, nil)
-        guard keyStatus == errSecSuccess else {
-            throw Failure("Could not store the TLS key (\(keyStatus)).")
-        }
-
-        let certStatus = SecItemAdd([
-            kSecClass as String: kSecClassCertificate,
-            kSecValueRef as String: secCertificate,
-            kSecAttrLabel as String: label
-        ] as CFDictionary, nil)
-        guard certStatus == errSecSuccess else {
-            throw Failure("Could not store the TLS certificate (\(certStatus)).")
-        }
-
-        var item: CFTypeRef?
-        let identityStatus = SecItemCopyMatching([
-            kSecClass as String: kSecClassIdentity,
-            kSecAttrLabel as String: label,
-            kSecReturnRef as String: true
-        ] as CFDictionary, &item)
-        guard identityStatus == errSecSuccess, let item, CFGetTypeID(item) == SecIdentityGetTypeID() else {
-            throw Failure("Could not load the TLS identity (\(identityStatus)).")
-        }
-        guard let identity = sec_identity_create(item as! SecIdentity) else {
-            throw Failure("Could not load the TLS identity.")
-        }
-        return identity
+        return wrapped
     }
 
     fileprivate static func fingerprint(_ der: Data) -> String {
@@ -201,14 +162,18 @@ enum PeerTrust {
         return trimmed.isEmpty ? nil : trimmed
     }
 
-    static func allow(_ trust: sec_trust_t) -> Bool {
+    static func leafFingerprint(_ trust: sec_trust_t) -> String? {
         let secTrust = sec_trust_copy_ref(trust).takeRetainedValue()
         guard let chain = SecTrustCopyCertificateChain(secTrust) as? [SecCertificate],
-              let leaf = chain.first else {
+              let leaf = chain.first else { return nil }
+        return PeerTLS.fingerprint(SecCertificateCopyData(leaf) as Data)
+    }
+
+    static func allow(_ trust: sec_trust_t) -> Bool {
+        guard let fingerprint = leafFingerprint(trust) else {
             log("TLS handshake had no peer certificate")
             return false
         }
-        let fingerprint = PeerTLS.fingerprint(SecCertificateCopyData(leaf) as Data)
         return decide(fingerprint)
     }
 
