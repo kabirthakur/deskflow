@@ -1,0 +1,49 @@
+# SPDX-FileCopyrightText: 2026 Kabir Thakur
+# SPDX-License-Identifier: MIT
+
+# Build the single Deskflow.app for Apple silicon and publish it as the rolling
+# "macos-latest" release, which scripts/update-macos.sh installs.
+name: macOS app
+
+on:
+  push:
+    branches: [feat/deskbridge-production]
+    paths-ignore: ["**.md", "docs/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: macos-app
+
+jobs:
+  build:
+    if: github.repository == 'kabirthakur/deskflow' && github.ref == 'refs/heads/feat/deskbridge-production'
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Install build tools
+        run: |
+          command -v cmake || brew install cmake
+          brew install qt openssl@3
+
+      - name: Build, test the encrypted link and package
+        run: ./scripts/build-macos-dmg.sh
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          notes="Built from commit $GITHUB_SHA."
+          if gh release view macos-latest >/dev/null 2>&1; then
+            gh release edit macos-latest --notes "$notes"
+          else
+            gh release create macos-latest --target "$GITHUB_SHA" \
+              --title "Latest macOS build" --notes "$notes"
+          fi
+          gh release upload macos-latest --clobber \
+            dist/Deskflow-macos-arm64.dmg dist/Deskflow-macos-arm64.dmg.sha256
