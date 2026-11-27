@@ -12,8 +12,11 @@ When the user asks to install or deploy this branch on a Mac:
 
 1. Confirm the checkout is on `feat/deskbridge-production` and update it with a
    fast-forward-only pull.
-2. Run `./scripts/deploy-macos.sh --work` on the managed work Mac or
-   `./scripts/deploy-macos.sh --personal` on the personal Mac.
+2. Prefer the prebuilt Apple-silicon DMG at
+   `dist/Deskflow-Deskbridge-macos-arm64.dmg`; mount it and run the matching
+   **Install Work Mac.command** or **Install Personal Mac.command**. It needs no
+   compiler or project dependencies. Use `./scripts/deploy-macos.sh --work` or
+   `--personal` only when intentionally building from source.
 3. Run `./scripts/verify-macos.sh` and report each check. Do not claim that the
    monitor switch works until the user confirms the physical display changed.
 4. On first install, have the user approve Accessibility and Local Network access.

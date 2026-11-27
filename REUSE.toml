@@ -65,6 +65,14 @@ SPDX-License-Identifier = "MIT"
 
 [[annotations]]
 path = [
+   "dist/*.dmg"
+ , "dist/*.dmg.sha256"
+]
+SPDX-FileCopyrightText = "Deskflow Developers and Kabir Thakur"
+SPDX-License-Identifier = "GPL-2.0-only WITH LicenseRef-OpenSSL-Exception AND MIT"
+
+[[annotations]]
+path = [
    "src/lib/gui/MainWindow.ui"
  , "src/lib/gui/dialogs/*.ui"
 ]

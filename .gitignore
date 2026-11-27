@@ -7,7 +7,9 @@
 /build
 /build-*
 /integrations/deskbridge/.build/
-/dist
+/dist/*
+!/dist/*.dmg
+!/dist/*.dmg.sha256
 /deps
 /tmp
 /vcpkg

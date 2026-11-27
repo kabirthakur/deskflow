@@ -55,6 +55,7 @@ cmake --install "$BUILD" --prefix "$STAGE"
 QT_DEPLOY="$(command -v macdeployqt || true)"
 [ -x "$QT_DEPLOY" ] || die "macdeployqt was not found; install Homebrew qt"
 "$QT_DEPLOY" "$STAGE/Deskflow.app" -always-overwrite -hardened-runtime -codesign=-
+codesign --force --deep --sign - "$STAGE/Deskflow.app"
 codesign --verify --deep --strict "$STAGE/Deskflow.app"
 
 say "Installing Deskflow to /Applications"

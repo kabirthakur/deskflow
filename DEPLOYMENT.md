@@ -5,6 +5,22 @@ with the monitor handoff previously developed in the separate Deskbridge reposit
 
 ## Install on either Mac
 
+### Prebuilt DMG (recommended)
+
+Download `dist/Deskflow-Deskbridge-macos-arm64.dmg` from this branch and open it.
+Double-click **Install Personal Mac.command** or **Install Work Mac.command**. This
+path does not compile anything and does not require Xcode, CMake, Qt, or Swift.
+
+Cursor can install the work-Mac package from a cloned checkout with:
+
+```bash
+open dist/Deskflow-Deskbridge-macos-arm64.dmg
+```
+
+Then run **Install Work Mac.command** from the mounted image.
+
+### Build from source
+
 ```bash
 git clone --branch feat/deskbridge-production https://github.com/kabirthakur/deskflow.git Deskflow
 cd Deskflow

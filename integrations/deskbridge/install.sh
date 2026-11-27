@@ -62,17 +62,26 @@ pkill -f '/Deskbridge.app/Contents/MacOS/Deskbridge' 2>/dev/null || true
 pkill -f "$REPO/.build" 2>/dev/null || true
 sleep 1
 
-rm -rf "$APP"
-mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp "$BINARY" "$APP/Contents/MacOS/Deskbridge"
+APP_STAGE_ROOT="$(mktemp -d)"
+APP_STAGE="$APP_STAGE_ROOT/Deskbridge.app"
+trap 'rm -rf "$APP_STAGE_ROOT"' EXIT
+mkdir -p "$APP_STAGE/Contents/MacOS" "$APP_STAGE/Contents/Resources"
+cp "$BINARY" "$APP_STAGE/Contents/MacOS/Deskbridge"
 
 if [ -f "$REPO/Resources/Info.plist" ]; then
-  cp "$REPO/Resources/Info.plist" "$APP/Contents/Info.plist"
+  cp "$REPO/Resources/Info.plist" "$APP_STAGE/Contents/Info.plist"
 else
-  cp "$REPO/Deskbridge.app/Contents/Info.plist" "$APP/Contents/Info.plist"
+  cp "$REPO/Deskbridge.app/Contents/Info.plist" "$APP_STAGE/Contents/Info.plist"
 fi
 
-codesign --force --deep --sign - "$APP" >/dev/null 2>&1 || say "ad-hoc signing failed; continuing"
+codesign --force --deep --sign - "$APP_STAGE" >/dev/null 2>&1 || say "ad-hoc signing failed; continuing"
+if [ -w /Applications ]; then
+  rm -rf "$APP"
+  ditto "$APP_STAGE" "$APP"
+else
+  sudo rm -rf "$APP"
+  sudo ditto "$APP_STAGE" "$APP"
+fi
 # A zip carries Gatekeeper's quarantine flag across, which blocks an unsigned app.
 xattr -dr com.apple.quarantine "$APP" 2>/dev/null || true
 
