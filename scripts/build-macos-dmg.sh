@@ -72,7 +72,10 @@ ln -s /Applications "$VOLUME/Applications"
 mkdir -p "$DIST"
 rm -f "$OUTPUT"
 hdiutil create -quiet -volname "Deskflow + Deskbridge" -srcfolder "$VOLUME" -ov -format UDZO "$OUTPUT"
-shasum -a 256 "$OUTPUT" > "$OUTPUT.sha256"
+(
+  cd "$DIST"
+  shasum -a 256 "$(basename "$OUTPUT")" > "$(basename "$OUTPUT").sha256"
+)
 
 say "Created $OUTPUT"
 du -h "$OUTPUT"
