@@ -1,0 +1,66 @@
+Work Mac install notes
+Date: 2026-11-26
+Machine: this work Mac (arm64)
+Checkout: ~/Desktop/Deskflow-Production
+Repository: https://github.com/kabirthakur/deskflow.git
+Branch installed from: feat/deskbridge-production
+Commit: 222eea91e6a6faa7c7a850fc17a0a1d10e38a6e6
+Subject: fix: make DMG checksum portable
+
+What was installed
+- Prebuilt disk image: dist/Deskflow-Deskbridge-macos-arm64.dmg
+- Installer: "Install Work Mac.command" from the mounted image
+- scripts/deploy-macos.sh was not run
+- Nothing was compiled. The DMG has no Sources directory, so the installer used the prebuilt Deskbridge.app. Swift is present on the Mac and was not used.
+
+Checksum
+- shasum -a 256 -c Deskflow-Deskbridge-macos-arm64.dmg.sha256
+- Result: Deskflow-Deskbridge-macos-arm64.dmg: OK
+
+Installer
+- /Applications was writable, so no administrator password was requested.
+- Installer exit status: 0
+- Replaced /Applications/Deskflow.app and /Applications/Deskbridge.app
+- Stopped only the existing Deskflow and Deskbridge processes, then registered the Deskbridge login agent and opened Deskflow.
+- Existing Deskflow settings were left in place. Deskflow reported its settings file at ~/Library/Deskflow/Deskflow.conf.
+- ~/.deskbridge was not replaced. display-id, last-input, and tizen-token were already there and were kept.
+- The installer wrote the role file as "work".
+- No peer-identity.pem was present. After launch, Deskbridge created one on this Mac. No identity, fingerprint, or token was copied from another Mac.
+- No new monitor-pairing prompt. The existing tizen-token was left in place.
+- No firewall change. The work-Mac path does not add an inbound firewall rule.
+
+Verification
+- ./scripts/verify-macos.sh passed:
+  - Deskflow app present
+  - Deskbridge app present
+  - Deskbridge login agent present
+- codesign --verify --deep --strict passed for both /Applications/Deskflow.app and /Applications/Deskbridge.app.
+- Both apps are ad-hoc signed. spctl --assess still rejects both bundles.
+- launchctl print gui/501/com.kabir.deskbridge showed the agent running (pid 54084) from /Applications/Deskbridge.app/Contents/MacOS/Deskbridge.
+
+Deskbridge --status, with the TLS fingerprint omitted
+- this Mac: Work Mac (USB-C)
+- TLS peer pin: none yet
+- SkyLight: available
+- M70 here: disconnected here (id 3)
+- LAN remote: paired
+- claimed: Personal Mac
+- keys: personal=KEY_HDMI2  work=KEY_PCMODE
+
+The physical monitor was not checked. Do not treat "claimed: Personal Mac" as confirmation that the panel switched.
+
+Problem still open
+- Deskbridge is running, but the Mac-to-Mac link is not up.
+- ~/.deskbridge/launchd.log repeats: peer TLS setup failed: Could not store the TLS key (-50).
+- -50 is a Keychain parameter error. No Keychain password dialog appeared. Deskbridge keeps retrying.
+- Because TLS setup fails first, the Local Network permission prompt has not appeared yet. Allow Deskbridge if macOS asks later.
+
+Deskflow
+- The installer launched Deskflow. It does not stay running.
+- The log shows Deskflow requesting Accessibility (kTCCServiceAccessibility) and then exiting. The prompt did not remain on screen.
+- Deskflow still needs to be enabled in System Settings, Privacy & Security, Accessibility, and then opened again.
+
+Permissions not requested during this install
+- Administrator password
+- Firewall change
+- New monitor pairing
