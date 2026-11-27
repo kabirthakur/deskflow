@@ -27,6 +27,7 @@ check "Code signature" codesign --verify --deep --strict "$APP"
 check "No separate Deskbridge.app" absent /Applications/Deskbridge.app
 check "No old Deskbridge login agent" not_loaded com.kabir.deskbridge
 check "Deskflow starts at login" launchctl print "gui/$(id -u)/org.deskflow.deskflow.login"
+check "Keyboard and mouse engine opens" "$APP/Contents/MacOS/deskflow-core" --version
 check "Deskflow running" pgrep -x Deskflow
 check "Desk control running" pgrep -f "$HELPER --embedded"
 check "Encrypted link self-test" "$HELPER" --tls-selftest
