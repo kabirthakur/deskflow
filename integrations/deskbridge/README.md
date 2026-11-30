@@ -10,8 +10,9 @@ and the work Mac, cleanly, from either keyboard.
 
 This is part of Deskflow, not a separate app. It is built as
 `Deskflow.app/Contents/Helpers/deskflow-desk-control`. Deskflow starts it, restarts
-it if it stops, and it exits when Deskflow does. Its status and actions are in
-Deskflow's **Desk Control** menu and tray menu. Install with the steps in
+it if it stops, and it exits when Deskflow does. In the menu bar it shows **▣ P** or
+**▣ W**, the Mac the monitor was last switched to; click it to switch. The same actions
+are in Deskflow's **Desk Control** menu and tray menu. Install with the steps in
 [DEPLOYMENT.md](../../DEPLOYMENT.md).
 
 ## How Deskflow talks to it

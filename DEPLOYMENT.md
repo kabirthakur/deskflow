@@ -64,8 +64,8 @@ work Mac and installed with **Install Work Mac.command**. Compiler output goes t
 
 ## 4. Check it really works
 
-With both Macs running, the Deskflow menu should show the encrypted link as
-connected. Press ⌃⌥⌘1 and ⌃⌥⌘2 and watch the monitor change input each time. The
+With both Macs running, each menu bar should show **▣ P** or **▣ W**, and its menu
+should say the other Mac is connected. Press ⌃⌥⌘1 and ⌃⌥⌘2 and watch the monitor change input each time. The
 scripts cannot check the physical screen.
 
 ## Logitech MX Master / Logi Options+

@@ -6,9 +6,9 @@
 
 This branch ships **one app**, `/Applications/Deskflow.app`. The monitor switching
 code in `integrations/deskbridge` is built into a helper inside that app
-(`Contents/Helpers/deskflow-desk-control`) and is controlled from Deskflow's menus.
-Do not create, install or start a separate `Deskbridge.app`, login agent or menu bar
-item for it.
+(`Contents/Helpers/deskflow-desk-control`). It shows the desk switch (**▣ P** / **▣ W**)
+in the menu bar and is also controlled from Deskflow's menus. Do not create, install or
+start a separate `Deskbridge.app` or login agent for it.
 
 Preserve the user's existing Deskflow configuration and all files under
 `~/.deskbridge`; they contain per-Mac display IDs, pairing state, and keys.

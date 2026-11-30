@@ -1,7 +1,8 @@
 import AppKit
 
-/// The desk control helper that Deskflow bundles and runs. It has no menu bar item
-/// or Dock icon of its own; Deskflow's menus drive it through `HostChannel`.
+/// The desk control helper that Deskflow bundles and runs. It has no Dock icon. It
+/// shows the desk switch in the menu bar, and Deskflow's own menus drive it through
+/// `HostChannel`.
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let switcher = Switcher()
@@ -9,6 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let arrangement = ArrangementController()
     private let host = HostChannel()
     private var controlServer: ControlServer?
+    private var menuBar: MenuBar?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         log("desk control starting as the \(Config.side.title)")
@@ -30,6 +32,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             } catch {
                 log("could not start phone control: \(error.localizedDescription)")
             }
+        }
+
+        menuBar = MenuBar(switcher: switcher, controlURL: controlServer?.enrollmentURL) { [weak self] in
+            self?.arrangement.show()
         }
 
         hotkeys.install([
@@ -65,6 +71,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func render() {
+        menuBar?.render()
         arrangement.update(
             local: DisplayInventory.local(),
             remote: switcher.remoteDisplays,
