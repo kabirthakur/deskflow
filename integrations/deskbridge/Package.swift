@@ -25,7 +25,8 @@ let package = Package(
                 .linkedFramework("Carbon"),
                 .linkedFramework("CoreGraphics"),
                 .linkedFramework("Network"),
-                .linkedFramework("Security")
+                .linkedFramework("Security"),
+                .linkedFramework("SystemConfiguration")
             ]
         )
     ]

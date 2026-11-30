@@ -138,7 +138,7 @@ private:
 
   void setKeyboardModifiers(CGKeyCode virtualKey, bool keyDown);
 
-  void postKeyboardKey(CGKeyCode virtualKey, bool keyDown);
+  void postKeyboardKey(CGKeyCode virtualKey, bool keyDown, CGEventFlags extraFlags = 0);
 
 private:
   // OS X uses a physical key if 0 for the 'A' key.  deskflow reserves

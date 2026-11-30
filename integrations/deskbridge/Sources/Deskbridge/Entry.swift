@@ -88,6 +88,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func render() {
         menuBar?.render()
+        controlServer?.update(linked: switcher.isLinked)
         arrangement.update(
             local: DisplayInventory.local(),
             remote: switcher.remoteDisplays,

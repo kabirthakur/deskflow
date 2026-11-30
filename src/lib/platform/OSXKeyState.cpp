@@ -182,6 +182,54 @@ bool isModifier(uint8_t virtualKey)
   return (modifiers.find(virtualKey) != modifiers.end());
 }
 
+// A real keyboard marks arrow, navigation and function keys with extra event flags.
+static CGEventFlags hardwareKeyFlags(CGKeyCode virtualKey)
+{
+  switch (virtualKey) {
+  case kVK_LeftArrow:
+  case kVK_RightArrow:
+  case kVK_UpArrow:
+  case kVK_DownArrow:
+    return kCGEventFlagMaskSecondaryFn | kCGEventFlagMaskNumericPad;
+  case kVK_Home:
+  case kVK_End:
+  case kVK_PageUp:
+  case kVK_PageDown:
+    return kCGEventFlagMaskSecondaryFn;
+  default:
+    return 0;
+  }
+}
+
+static bool isFunctionKey(CGKeyCode virtualKey)
+{
+  switch (virtualKey) {
+  case kVK_F1:
+  case kVK_F2:
+  case kVK_F3:
+  case kVK_F4:
+  case kVK_F5:
+  case kVK_F6:
+  case kVK_F7:
+  case kVK_F8:
+  case kVK_F9:
+  case kVK_F10:
+  case kVK_F11:
+  case kVK_F12:
+  case kVK_F13:
+  case kVK_F14:
+  case kVK_F15:
+  case kVK_F16:
+  case kVK_F17:
+  case kVK_F18:
+  case kVK_F19:
+  case kVK_F20:
+    return true;
+  default:
+    return false;
+  }
+}
+
 AutoTISInputSourceRef copyKeyboardLayoutForKeyTranslation()
 {
   std::lock_guard<std::mutex> lock(g_tisMutex);
@@ -663,11 +711,11 @@ kern_return_t OSXKeyState::postHIDVirtualKey(uint8_t virtualKey, bool postDown)
   return result;
 }
 
-void OSXKeyState::postKeyboardKey(CGKeyCode virtualKey, bool keyDown)
+void OSXKeyState::postKeyboardKey(CGKeyCode virtualKey, bool keyDown, CGEventFlags extraFlags)
 {
   CGEventRef event = CGEventCreateKeyboardEvent(nullptr, virtualKey, keyDown);
   if (event) {
-    CGEventSetFlags(event, getKeyboardEventFlags());
+    CGEventSetFlags(event, getKeyboardEventFlags() | extraFlags);
     CGEventPost(kCGHIDEventTap, event);
     CFRelease(event);
   } else {
@@ -690,7 +738,18 @@ void OSXKeyState::fakeKey(const Keystroke &keystroke)
     );
 
     setKeyboardModifiers(virtualKey, keyDown);
-    if (postHIDVirtualKey(virtualKey, keyDown) != KERN_SUCCESS) {
+
+    // macOS runs shortcuts such as App Expose (Control+Down), Mission Control and
+    // Spaces only when the key carries a real keyboard's flags, which the HID path
+    // leaves out. Plain arrow typing keeps the HID path.
+    const bool isShortcut =
+        isFunctionKey(virtualKey) ||
+        (hardwareKeyFlags(virtualKey) != 0 && (m_controlPressed || m_altPressed || m_superPressed));
+    if (isShortcut) {
+      const CGEventFlags extra =
+          isFunctionKey(virtualKey) ? kCGEventFlagMaskSecondaryFn : hardwareKeyFlags(virtualKey);
+      postKeyboardKey(virtualKey, keyDown, extra);
+    } else if (postHIDVirtualKey(virtualKey, keyDown) != KERN_SUCCESS) {
       LOG_WARN("fail to post hid event");
       postKeyboardKey(virtualKey, keyDown);
     }

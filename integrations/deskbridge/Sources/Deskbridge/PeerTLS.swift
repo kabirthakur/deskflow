@@ -2,6 +2,7 @@ import Crypto
 import Foundation
 import Network
 import Security
+import SystemConfiguration
 import X509
 
 /// TLS for the link between the two Macs. Each Mac keeps its own key in
@@ -93,28 +94,90 @@ enum PeerTLS {
         return try readIdentity(Config.peerIdentityFile)
     }
 
-    /// Safari ignores "visit this website" unless a certificate names the host, is
-    /// marked for servers and has a limited lifetime. It is renewed near expiry.
+    /// The Mac's Bonjour name, which stays the same from network to network.
+    static var localHostName: String {
+        if let name = SCDynamicStoreCopyLocalHostName(nil) as String? { return "\(name).local" }
+        return ProcessInfo.processInfo.hostName
+    }
+
+    /// A browser only calls a page secure when its certificate comes from an
+    /// authority the phone trusts. This Mac makes its own (see
+    /// `createControlIdentity`) and renews it near expiry or if the Mac is renamed;
+    /// either way the phone has to install the new one.
     private static func controlMaterial() throws -> Material {
-        let file = Config.controlIdentityFile
-        if let current = try? readIdentity(file),
+        let host = localHostName
+        let subject = try DistinguishedName {
+            CommonName(host)
+        }
+        if let current = try? readIdentity(Config.controlIdentityFile),
+           FileManager.default.fileExists(atPath: Config.controlAuthorityFile.path),
            let certificate = try? Certificate(pemEncoded: current.certificatePEM),
+           certificate.subject == subject,
            certificate.notValidAfter.timeIntervalSinceNow > 60 * 60 * 24 * 30 {
             return current
         }
-        let host = ProcessInfo.processInfo.hostName
-        try writeNewIdentity(
-            to: file,
-            name: "Deskflow phone control",
-            days: 397,
+        try createControlIdentity(host: host, subject: subject)
+        return try readIdentity(Config.controlIdentityFile)
+    }
+
+    /// Makes an authority, uses it to sign exactly one certificate for this Mac's
+    /// name, and never saves the authority's key. Trusting it on the phone therefore
+    /// cannot be used to vouch for any other site later.
+    private static func createControlIdentity(host: String, subject: DistinguishedName) throws {
+        let authorityKey = Certificate.PrivateKey(P256.Signing.PrivateKey())
+        let authorityName = try DistinguishedName {
+            CommonName("Deskflow phone deck (\(host))")
+        }
+        let pageKey = Certificate.PrivateKey(P256.Signing.PrivateKey())
+        // An hour early, so a device whose clock is slightly behind accepts it.
+        let start = Date().addingTimeInterval(-60 * 60)
+        // Apple accepts at most 825 days for a server certificate like this one.
+        let end = start.addingTimeInterval(820 * 24 * 60 * 60)
+
+        let authority = try Certificate(
+            version: .v3,
+            serialNumber: Certificate.SerialNumber(),
+            publicKey: authorityKey.publicKey,
+            notValidBefore: start,
+            notValidAfter: end,
+            issuer: authorityName,
+            subject: authorityName,
+            signatureAlgorithm: .ecdsaWithSHA256,
+            extensions: try Certificate.Extensions {
+                Critical(BasicConstraints.isCertificateAuthority(maxPathLength: 0))
+                Critical(KeyUsage(keyCertSign: true))
+            },
+            issuerPrivateKey: authorityKey
+        )
+        let page = try Certificate(
+            version: .v3,
+            serialNumber: Certificate.SerialNumber(),
+            publicKey: pageKey.publicKey,
+            notValidBefore: start,
+            notValidAfter: end,
+            issuer: authorityName,
+            subject: subject,
+            signatureAlgorithm: .ecdsaWithSHA256,
             extensions: try Certificate.Extensions {
                 Critical(BasicConstraints.notCertificateAuthority)
                 Critical(KeyUsage(digitalSignature: true))
                 try ExtendedKeyUsage([.serverAuth])
                 SubjectAlternativeNames([.dnsName(host)])
-            }
+            },
+            issuerPrivateKey: authorityKey
         )
-        return try readIdentity(file)
+
+        let pem = try page.serializeAsPEM().pemString + "\n" + pageKey.serializeAsPEM().pemString + "\n"
+        try FileManager.default.createDirectory(at: Config.supportDirectory, withIntermediateDirectories: true)
+        try Data(pem.utf8).write(to: Config.controlIdentityFile, options: .atomic)
+        try FileManager.default.setAttributes(
+            [.posixPermissions: 0o600],
+            ofItemAtPath: Config.controlIdentityFile.path
+        )
+        // The public half only: this is the file that goes to the phone.
+        try Data(try authority.serializeAsPEM().derBytes)
+            .write(to: Config.controlAuthorityFile, options: .atomic)
+        log("created a new phone certificate for \(host); install it on the phone again")
     }
 
     private static func readIdentity(_ file: URL) throws -> Material {

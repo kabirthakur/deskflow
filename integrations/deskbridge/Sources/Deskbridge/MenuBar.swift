@@ -51,6 +51,7 @@ final class MenuBar: NSObject {
         add(pairItem, "Pair Monitor…", #selector(pairMonitor), to: menu)
         if controlURL != nil {
             add(NSMenuItem(), "Copy Phone Control Link", #selector(copyControlURL), to: menu)
+            add(NSMenuItem(), "Show Phone Certificate…", #selector(showCertificate), to: menu)
         }
         add(NSMenuItem(), "Open Desk Control Log", #selector(openLog), to: menu)
 
@@ -109,6 +110,10 @@ final class MenuBar: NSObject {
     @objc private func arrangeDesk() { onArrange() }
     @objc private func pairMonitor() { switcher.pairMonitor() }
     @objc private func openLog() { NSWorkspace.shared.open(Config.logFile) }
+    /// Reveals the certificate in Finder, ready to AirDrop to the phone.
+    @objc private func showCertificate() {
+        NSWorkspace.shared.activateFileViewerSelecting([Config.controlAuthorityFile])
+    }
     @objc private func copyControlURL() {
         guard let controlURL else { return }
         NSPasteboard.general.clearContents()

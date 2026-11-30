@@ -1,6 +1,14 @@
 import AppKit
 import ApplicationServices
 
+/// When the phone chimes for a button: at these minutes of every hour, from `from`
+/// o'clock up to `until` o'clock on the 24-hour clock.
+struct DeskAlarm: Sendable {
+    var minutes: [Int]
+    var from: Int
+    var until: Int
+}
+
 /// One app button on the phone page.
 struct DeskApp: Sendable {
     let id: String
@@ -15,6 +23,8 @@ struct DeskApp: Sendable {
     var page: URL? = nil
     /// Whether the button has a "next window" companion.
     var cycles = false
+    /// When set, the phone chimes for this button on a schedule.
+    var alarm: DeskAlarm? = nil
 }
 
 enum DeskVerb: String, Sendable {
@@ -40,7 +50,8 @@ enum DeskApps {
         DeskApp(
             id: "personal-visa", side: .personal, title: "US Visa",
             bundleIDs: ["com.google.Chrome"], appName: "Google Chrome",
-            page: URL(string: "https://www.ustraveldocs.com/in/en/nonimmigrant-visa")
+            page: URL(string: "https://www.ustraveldocs.com/in/en/nonimmigrant-visa"),
+            alarm: DeskAlarm(minutes: [24, 54], from: 9, until: 19)
         ),
         DeskApp(
             id: "work-chrome", side: .work, title: "Chrome",
@@ -49,6 +60,10 @@ enum DeskApps {
         DeskApp(
             id: "work-teams", side: .work, title: "Teams",
             bundleIDs: ["com.microsoft.teams2", "com.microsoft.teams"], appName: "Microsoft Teams", cycles: true
+        ),
+        DeskApp(
+            id: "work-outlook", side: .work, title: "Outlook",
+            bundleIDs: ["com.microsoft.Outlook"], appName: "Microsoft Outlook", cycles: true
         ),
         DeskApp(
             id: "work-slack", side: .work, title: "Slack",

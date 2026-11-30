@@ -19,6 +19,10 @@ enum Art {
 
     static let nextWindow = line("<path d=\"M8 8V5.5A1.5 1.5 0 0 1 9.5 4h10A1.5 1.5 0 0 1 21 5.5v8a1.5 1.5 0 0 1-1.5 1.5H16\"/><rect x=\"3\" y=\"8\" width=\"13\" height=\"12\" rx=\"1.5\"/><path d=\"M6.5 14h6M10 11.5l2.5 2.5-2.5 2.5\"/>")
 
+    static let bell = line("<path d=\"M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15ZM10 21h4\"/>")
+
+    static let bellOff = line("<path d=\"M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15ZM10 21h4M4 4l16 16\"/>")
+
     /// A passport booklet, for the visa page button.
     static let visa = """
     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">

@@ -116,23 +116,38 @@ handshake over loopback to prove this works on a given Mac.
 
 ## Phone control
 
-The personal Mac also serves an HTTPS page on port 17833 for an old phone used as a
-stream deck. Choose **Copy Phone Control Link** from the Desk Control menu, open it on
-the phone, accept the self-signed certificate once, and add it to the home screen.
-Enrollment uses a random 256-bit token and then a Secure, HttpOnly cookie.
+The personal Mac serves an HTTPS page on port 17833 for an old phone used as a stream
+deck. It shows the time, date and weather, a key that moves the monitor to the other
+Mac, and app keys:
 
-The top button moves the monitor to the other Mac. Below it are app buttons:
-
-| Personal Mac | Work Mac (each with a next-window button) |
+| Personal Mac | Work Mac (each with a next-window key) |
 | --- | --- |
-| Chrome, WhatsApp, US Visa (the visa page in Chrome) | Chrome, Teams, Slack, Cursor |
+| Chrome, WhatsApp, US Visa (the visa page in Chrome) | Chrome, Teams, Outlook, Slack, Cursor |
 
-App buttons show the installed app's own icon, fetched from the Mac that has it; a
-letter tile stands in while that Mac is unreachable. The other drawings are in
-`Art.swift`. The buttons are a fixed list in `DeskApps.swift`; edit it to change them. The page
-sends only a button id, and work Mac buttons travel over the pinned peer link.
-Next window needs Deskflow's Accessibility permission and skips minimised windows
-and windows on other desktops.
+**Trusting the page (once per phone).** In the **▣** menu choose **Show Phone
+Certificate…** and AirDrop that file to the iPhone. On the phone, install it under
+Settings → Profile Downloaded, then turn it on under Settings → General → About →
+Certificate Trust Settings. The Mac signs one certificate for its own name and never
+saves the signing key. It makes a new one, to be installed again, after about two
+years or if the Mac is renamed.
+
+**Enrolling.** Choose **Copy Phone Control Link** and open it on the phone. It uses a
+random 256-bit token and then a Secure, HttpOnly cookie.
+
+**Visa alarm.** One ting at :24 and :54 of every hour from 9 AM to 7 PM, every day
+(`alarm` in `DeskApps.swift`). The key beside the passport turns it off and on: off
+means no sound until you turn it on again, and turning it on plays the ting once as a
+test. The phone needs one tap after the page opens before it can make sound, must not
+be on silent, and must keep the page on screen (set Auto-Lock to Never).
+
+**Weather** comes from Open-Meteo for New York. To change it, put
+`latitude,longitude,Name` in `~/.deskbridge/weather-place` on the personal Mac.
+
+App keys show the installed app's own icon, fetched from the Mac that has it; a letter
+tile stands in while that Mac is unreachable. The keys are a fixed list in
+`DeskApps.swift`; the page sends only a key id, and work Mac keys travel over the
+pinned peer link. Next window needs Deskflow's Accessibility permission and skips
+minimised windows and windows on other desktops.
 
 ## Diagnostics
 

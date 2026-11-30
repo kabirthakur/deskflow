@@ -90,6 +90,10 @@ enum Config {
     static var peerIdentityFile: URL { supportDirectory.appendingPathComponent("peer-identity.pem") }
     /// The phone control page's certificate and private key. Mode 0600.
     static var controlIdentityFile: URL { supportDirectory.appendingPathComponent("control-identity.pem") }
+    /// The certificate to install on the phone, so it trusts the page. Public.
+    static var controlAuthorityFile: URL { supportDirectory.appendingPathComponent("Deskflow Phone Certificate.cer") }
+    /// Optional `latitude,longitude,Name` for the weather on the phone page.
+    static var weatherPlaceFile: URL { supportDirectory.appendingPathComponent("weather-place") }
     /// SHA-256 of the other Mac's certificate, saved on first connection.
     static var peerFingerprintFile: URL { supportDirectory.appendingPathComponent("peer-fingerprint") }
     /// 256-bit bearer secret used only to enroll a phone. The browser exchanges it
