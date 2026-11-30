@@ -48,12 +48,12 @@ enum PeerTLS {
     }
 
     /// TLS for the phone control page. Authentication is handled by the HTTP
-    /// layer's 256-bit enrollment token; the server still uses the same durable
-    /// local identity as the pinned Mac-to-Mac link.
+    /// layer's 256-bit enrollment token. The page has its own certificate, shaped
+    /// the way a browser expects a server's to be.
     static func controlServerParameters() throws -> NWParameters {
         let tls = NWProtocolTLS.Options()
         sec_protocol_options_set_min_tls_protocol_version(tls.securityProtocolOptions, .TLSv12)
-        sec_protocol_options_set_local_identity(tls.securityProtocolOptions, try localIdentity())
+        sec_protocol_options_set_local_identity(tls.securityProtocolOptions, try importIdentity(controlMaterial()))
         let params = NWParameters(tls: tls, tcp: NWProtocolTCP.Options())
         params.includePeerToPeer = true
         return params
@@ -79,13 +79,48 @@ enum PeerTLS {
         var certificateDER: Data
     }
 
+    /// The certificate the two Macs pin. It is created once and never replaced,
+    /// because the other Mac refuses a different one.
     private static func material() throws -> Material {
         if !FileManager.default.fileExists(atPath: Config.peerIdentityFile.path) {
-            try writeNewIdentity()
+            try writeNewIdentity(
+                to: Config.peerIdentityFile,
+                name: "Deskbridge \(Config.side.rawValue) \(Host.current().localizedName ?? "mac")",
+                days: 365 * 10,
+                extensions: Certificate.Extensions()
+            )
         }
-        let text = try String(contentsOf: Config.peerIdentityFile, encoding: .utf8)
+        return try readIdentity(Config.peerIdentityFile)
+    }
+
+    /// Safari ignores "visit this website" unless a certificate names the host, is
+    /// marked for servers and has a limited lifetime. It is renewed near expiry.
+    private static func controlMaterial() throws -> Material {
+        let file = Config.controlIdentityFile
+        if let current = try? readIdentity(file),
+           let certificate = try? Certificate(pemEncoded: current.certificatePEM),
+           certificate.notValidAfter.timeIntervalSinceNow > 60 * 60 * 24 * 30 {
+            return current
+        }
+        let host = ProcessInfo.processInfo.hostName
+        try writeNewIdentity(
+            to: file,
+            name: "Deskflow phone control",
+            days: 397,
+            extensions: try Certificate.Extensions {
+                Critical(BasicConstraints.notCertificateAuthority)
+                Critical(KeyUsage(digitalSignature: true))
+                try ExtendedKeyUsage([.serverAuth])
+                SubjectAlternativeNames([.dnsName(host)])
+            }
+        )
+        return try readIdentity(file)
+    }
+
+    private static func readIdentity(_ file: URL) throws -> Material {
+        let text = try String(contentsOf: file, encoding: .utf8)
         guard let keyStart = text.range(of: "-----BEGIN PRIVATE KEY-----") else {
-            throw Failure("The peer identity file has no private key.")
+            throw Failure("The identity file \(file.lastPathComponent) has no private key.")
         }
         let certificatePEM = String(text[..<keyStart.lowerBound])
         let keyPEM = String(text[keyStart.lowerBound...])
@@ -94,33 +129,38 @@ enum PeerTLS {
         return Material(certificatePEM: certificatePEM, keyPEM: keyPEM, certificateDER: der)
     }
 
-    private static func writeNewIdentity() throws {
+    private static func writeNewIdentity(
+        to file: URL,
+        name commonName: String,
+        days: Int,
+        extensions: Certificate.Extensions
+    ) throws {
         let key = P256.Signing.PrivateKey()
         let signingKey = Certificate.PrivateKey(key)
-        let host = Host.current().localizedName ?? "mac"
         let name = try DistinguishedName {
-            CommonName("Deskbridge \(Config.side.rawValue) \(host)")
+            CommonName(commonName)
         }
         let certificate = try Certificate(
             version: .v3,
             serialNumber: Certificate.SerialNumber(),
             publicKey: signingKey.publicKey,
-            notValidBefore: Date(),
-            notValidAfter: Date().addingTimeInterval(60 * 60 * 24 * 365 * 10),
+            // An hour early, so a device whose clock is slightly behind accepts it.
+            notValidBefore: Date().addingTimeInterval(-60 * 60),
+            notValidAfter: Date().addingTimeInterval(TimeInterval(days) * 60 * 60 * 24),
             issuer: name,
             subject: name,
             signatureAlgorithm: .ecdsaWithSHA256,
-            extensions: Certificate.Extensions(),
+            extensions: extensions,
             issuerPrivateKey: signingKey
         )
         let pem = try certificate.serializeAsPEM().pemString + "\n" + signingKey.serializeAsPEM().pemString + "\n"
         try FileManager.default.createDirectory(at: Config.supportDirectory, withIntermediateDirectories: true)
-        try Data(pem.utf8).write(to: Config.peerIdentityFile, options: .atomic)
+        try Data(pem.utf8).write(to: file, options: .atomic)
         try FileManager.default.setAttributes(
             [.posixPermissions: 0o600],
-            ofItemAtPath: Config.peerIdentityFile.path
+            ofItemAtPath: file.path
         )
-        log("created a TLS identity for this Mac")
+        log("created a TLS identity in \(file.lastPathComponent)")
     }
 
     /// Network.framework wants a `SecIdentity`. It is built in memory from the

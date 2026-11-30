@@ -24,9 +24,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         switcher.start()
         if Config.side == .personal {
             do {
-                let server = try ControlServer { [weak self] side in
-                    Task { @MainActor in self?.switcher.makePrimary(side) }
-                }
+                let server = try ControlServer(
+                    onSwitch: { [weak self] side in
+                        Task { @MainActor in self?.switcher.makePrimary(side) }
+                    },
+                    onApp: { [weak self] verb, app in
+                        await self?.runApp(verb, app) ?? "Deskflow is closing."
+                    },
+                    onIcon: { [weak self] app in
+                        await self?.appIcon(app)
+                    }
+                )
                 try server.start()
                 controlServer = server
             } catch {
@@ -58,6 +66,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 exit(0)
             }
         )
+    }
+
+    private func runApp(_ verb: DeskVerb, _ app: DeskApp) async -> String {
+        await switcher.runApp(verb, app)
+    }
+
+    private func appIcon(_ app: DeskApp) async -> Data? {
+        await switcher.appIcon(app)
     }
 
     private func handle(_ command: String) {

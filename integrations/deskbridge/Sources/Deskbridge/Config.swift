@@ -44,7 +44,7 @@ enum Config {
     static let peerPort: UInt16 = 17832
     static let peerServiceType = "_deskbridge._tcp"
 
-    /// HTTPS control surface for an old phone used as a two-button stream deck.
+    /// HTTPS control surface for an old phone used as a stream deck.
     /// It runs only on the personal Mac, which is already the inbound side.
     static let controlPort: UInt16 = 17833
     static let controlServiceType = "_deskbridge-control._tcp"
@@ -59,8 +59,12 @@ enum Config {
 
     /// How long a new connection has to be identified before it is abandoned.
     static let linkTimeout: TimeInterval = 10
+    /// How long after reconnecting the display the input command is sent again.
+    static let inputRepeatDelay: TimeInterval = 2
     /// How long to wait for the other Mac to confirm it let the monitor go.
     static let releaseTimeout: TimeInterval = 8
+    /// How long to wait for the other Mac to open an app or change its window.
+    static let appTimeout: TimeInterval = 12
     /// How often each Mac re-checks claimed ownership and corrects its display.
     static let pollInterval: TimeInterval = 10
 
@@ -84,6 +88,8 @@ enum Config {
     static var arrangementFile: URL { supportDirectory.appendingPathComponent("arrangement.json") }
     /// This Mac's TLS certificate and private key. Mode 0600, never in the repo.
     static var peerIdentityFile: URL { supportDirectory.appendingPathComponent("peer-identity.pem") }
+    /// The phone control page's certificate and private key. Mode 0600.
+    static var controlIdentityFile: URL { supportDirectory.appendingPathComponent("control-identity.pem") }
     /// SHA-256 of the other Mac's certificate, saved on first connection.
     static var peerFingerprintFile: URL { supportDirectory.appendingPathComponent("peer-fingerprint") }
     /// 256-bit bearer secret used only to enroll a phone. The browser exchanges it

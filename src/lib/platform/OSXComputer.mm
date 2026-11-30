@@ -874,6 +874,8 @@ void OSXComputer::leave()
   hideCursor();
 
   if (m_isPrimary) {
+    // the position to hold is read from the first motion event after leaving
+    m_cursorIsHeld = false;
     avoidHesitatingCursor();
 
     // capture the mouse: freeze the cursor so no local app sees motion while on
@@ -1069,6 +1071,23 @@ bool OSXComputer::onMouseMove(CGEventRef event)
     int32_t dy = (int32_t)CGEventGetIntegerValueField(event, kCGMouseEventDeltaY);
 
     LOG_VERBOSE("mouse delta %+d,%+d", dx, dy);
+
+    // other apps and display changes can undo the capture made in leave(), which
+    // leaves this cursor moving along with the remote one. hold it in place.
+    CGEventRef liveEvent = CGEventCreate(nullptr);
+    const CGPoint live = CGEventGetLocation(liveEvent);
+    CFRelease(liveEvent);
+    if (!m_cursorIsHeld) {
+      m_heldCursor = live;
+      m_cursorIsHeld = true;
+    } else if (live.x != m_heldCursor.x || live.y != m_heldCursor.y) {
+      LOG_INFO("cursor moved while on another computer, capturing it again");
+      CGWarpMouseCursorPosition(m_heldCursor);
+      CGAssociateMouseAndMouseCursorPosition(false);
+      // paired so the system's hide count stays the same
+      CGDisplayShowCursor(m_displayID);
+      CGDisplayHideCursor(m_displayID);
+    }
 
     if (dx != 0 || dy != 0) {
       sendEvent(EventTypes::PrimaryComputerMotionOnSecondary, MotionInfo::alloc(dx, dy));

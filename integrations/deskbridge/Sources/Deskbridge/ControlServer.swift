@@ -3,17 +3,26 @@ import Network
 import Security
 
 /// A tiny authenticated HTTPS control surface intended for an old phone on the
-/// desk. It deliberately has two actions and no general command execution.
+/// desk. It switches the monitor and presses the fixed app buttons in `DeskApps`;
+/// there is no general command execution.
 final class ControlServer: @unchecked Sendable {
     private let queue = DispatchQueue(label: "com.kabir.deskbridge.control")
     private let token: String
     private let onSwitch: @Sendable (Side) -> Void
+    private let onApp: @Sendable (DeskVerb, DeskApp) async -> String
+    private let onIcon: @Sendable (DeskApp) async -> Data?
     private var listener: NWListener?
     private var connections: [ObjectIdentifier: NWConnection] = [:]
 
-    init(onSwitch: @escaping @Sendable (Side) -> Void) throws {
+    init(
+        onSwitch: @escaping @Sendable (Side) -> Void,
+        onApp: @escaping @Sendable (DeskVerb, DeskApp) async -> String = { _, _ in "" },
+        onIcon: @escaping @Sendable (DeskApp) async -> Data? = { _ in nil }
+    ) throws {
         token = try Self.loadOrCreateToken()
         self.onSwitch = onSwitch
+        self.onApp = onApp
+        self.onIcon = onIcon
     }
 
     var enrollmentURL: URL {
@@ -134,18 +143,65 @@ final class ControlServer: @unchecked Sendable {
         let path = components?.path ?? "/"
         switch (method, path) {
         case ("GET", "/"):
-            respond(connection, contentType: "text/html; charset=utf-8", body: page(message: nil))
+            respondWithPage(connection, message: nil)
         case ("GET", "/health"):
             respond(connection, contentType: "application/json", body: "{\"ok\":true}")
         case ("POST", "/switch/personal"):
             onSwitch(.personal)
-            respond(connection, contentType: "text/html; charset=utf-8", body: page(message: "Switching to Personal Mac…"))
+            respondWithPage(connection, message: "Switching to Personal Mac…", switchingTo: .personal)
         case ("POST", "/switch/work"):
             onSwitch(.work)
-            respond(connection, contentType: "text/html; charset=utf-8", body: page(message: "Switching to Work Mac…"))
+            respondWithPage(connection, message: "Switching to Work Mac…", switchingTo: .work)
         default:
-            respond(connection, status: "404 Not Found", body: "Not found.")
+            // `/icon/<id>`, `/open/<id>` and `/next/<id>`, for `DeskApps` only.
+            let parts = path.split(separator: "/").map(String.init)
+            if method == "GET", parts.count == 2, parts[0] == "icon", let app = DeskApps.find(parts[1]) {
+                respondWithIcon(connection, app: app)
+                return
+            }
+            guard method == "POST", parts.count == 2,
+                  let verb = DeskVerb(rawValue: parts[0]),
+                  let app = DeskApps.find(parts[1]),
+                  verb == .open || (verb == .next && app.cycles)
+            else {
+                respond(connection, status: "404 Not Found", body: "Not found.")
+                return
+            }
+            Task {
+                let note = await self.onApp(verb, app)
+                self.queue.async { self.respondWithPage(connection, message: note) }
+            }
         }
+    }
+
+    private func respondWithIcon(_ connection: NWConnection, app: DeskApp) {
+        // A button that opens a web page has its own picture.
+        if app.page != nil {
+            respond(connection, contentType: "image/svg+xml", body: Art.visa)
+            return
+        }
+        Task {
+            let picture = await self.onIcon(app)
+            self.queue.async {
+                if let picture {
+                    // Kept by the phone, so the page can reload without asking again.
+                    self.respond(
+                        connection, contentType: "image/png", body: "",
+                        data: picture, cache: "private, max-age=86400"
+                    )
+                } else {
+                    self.respond(connection, contentType: "image/svg+xml", body: Art.letter(app.title))
+                }
+            }
+        }
+    }
+
+    private func respondWithPage(_ connection: NWConnection, message: String?, switchingTo: Side? = nil) {
+        respond(
+            connection,
+            contentType: "text/html; charset=utf-8",
+            body: page(message: message, owner: switchingTo ?? MonitorInput.claimed())
+        )
     }
 
     private func authorized(cookie: String?) -> Bool {
@@ -168,15 +224,17 @@ final class ControlServer: @unchecked Sendable {
         status: String = "200 OK",
         contentType: String = "text/plain; charset=utf-8",
         body: String,
-        extraHeaders: [String] = []
+        extraHeaders: [String] = [],
+        data: Data? = nil,
+        cache: String = "no-store"
     ) {
-        let payload = Data(body.utf8)
+        let payload = data ?? Data(body.utf8)
         let headers = ([
             "HTTP/1.1 \(status)",
             "Content-Type: \(contentType)",
             "Content-Length: \(payload.count)",
-            "Cache-Control: no-store",
-            "Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'",
+            "Cache-Control: \(cache)",
+            "Content-Security-Policy: default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'",
             "Referrer-Policy: no-referrer",
             "X-Content-Type-Options: nosniff",
             "Connection: close"
@@ -186,20 +244,51 @@ final class ControlServer: @unchecked Sendable {
         })
     }
 
-    private func page(message: String?) -> String {
-        let status = message.map { "<p class=\"status\">\($0)</p>" } ?? "<p class=\"status\">Choose where the desk should go.</p>"
+    private func page(message: String?, owner: Side?) -> String {
+        // With a known owner there is one button, showing where the monitor is and
+        // where a press takes it.
+        let targets = owner.map { [$0.other] } ?? Side.allCases
+        let switches = targets.map { side -> String in
+            let from = owner.map { "<span class=\"from\">\(Art.side($0))</span>\(Art.arrow)" } ?? ""
+            return """
+            <form method="post" action="/switch/\(side.rawValue)"><button class="switch \(side.rawValue)" aria-label="Switch to \(side.title)">\(from)\(Art.side(side))</button></form>
+            """
+        }.joined()
+        let status = escaped(message ?? "")
+        let columns = Side.allCases.map { side -> String in
+            let rows = DeskApps.all.filter { $0.side == side }.map { app -> String in
+                let next = app.cycles
+                    ? """
+                    <form method="post" action="/next/\(app.id)"><button class="next" aria-label="Next \(app.title) window">\(Art.nextWindow)</button></form>
+                    """
+                    : ""
+                return """
+                <div class="row"><form class="wide" method="post" action="/open/\(app.id)"><button class="app" aria-label="\(app.title)"><img src="/icon/\(app.id)" alt="\(app.title)"></button></form>\(next)</div>
+                """
+            }.joined()
+            return "<section class=\"\(side.rawValue)\"><h2 aria-label=\"\(side.title)\">\(Art.side(side))</h2>\(rows)</section>"
+        }.joined()
+        // Reload the home page now and then so the switch button follows hotkey
+        // switches. Going to "/" never repeats a button press.
         return """
         <!doctype html><html lang="en"><head>
         <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+        <meta http-equiv="refresh" content="8;url=/">
         <meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
         <meta name="theme-color" content="#0b1020"><title>Deskflow Desk Control</title>
         <style>
-        *{box-sizing:border-box}body{margin:0;min-height:100vh;background:#0b1020;color:#fff;font:600 18px system-ui,-apple-system,sans-serif;display:grid;place-items:center;padding:calc(24px + env(safe-area-inset-top)) 24px calc(24px + env(safe-area-inset-bottom))}.deck{width:min(680px,100%)}h1{font-size:clamp(30px,8vw,54px);margin:0 0 8px}.status{color:#aab4d0;margin:0 0 28px}.buttons{display:grid;grid-template-columns:repeat(2,1fr);gap:18px}form{margin:0}button{width:100%;min-height:42vh;border:0;border-radius:28px;color:#fff;font:700 clamp(24px,7vw,44px) system-ui;box-shadow:0 18px 50px #0008;touch-action:manipulation}button:active{transform:scale(.97)}.personal{background:linear-gradient(145deg,#6254ff,#8a4dff)}.work{background:linear-gradient(145deg,#087fce,#00a9a0)}small{display:block;font-size:15px;opacity:.72;margin-top:12px}@media(max-width:560px){.buttons{grid-template-columns:1fr}button{min-height:30vh}}
-        </style></head><body><main class="deck"><h1>Deskflow</h1>\(status)<div class="buttons">
-        <form method="post" action="/switch/personal"><button class="personal">Personal<small>HDMI 2</small></button></form>
-        <form method="post" action="/switch/work"><button class="work">Work<small>USB-C</small></button></form>
-        </div></main></body></html>
+        *{box-sizing:border-box}body{margin:0;min-height:100vh;background:#0b1020;color:#fff;font:600 16px system-ui,-apple-system,sans-serif;padding:calc(16px + env(safe-area-inset-top)) calc(14px + env(safe-area-inset-right)) calc(16px + env(safe-area-inset-bottom)) calc(14px + env(safe-area-inset-left))}.deck{max-width:720px;margin:0 auto}form{margin:0}button{width:100%;border:0;color:#fff;padding:0;display:flex;align-items:center;justify-content:center;touch-action:manipulation;-webkit-appearance:none}button:active{transform:scale(.95);filter:brightness(1.3)}.switches{display:flex;gap:12px}.switches form{flex:1}.switch{min-height:20vh;gap:5%;border-radius:28px;box-shadow:0 12px 36px #0008}.switch svg{width:84px;height:84px}.switch .from{display:flex;opacity:.5}.switch .from svg{width:52px;height:52px}.switch .arrow{width:40px;height:40px;opacity:.7}.switch.personal{background:linear-gradient(145deg,#6254ff,#8a4dff)}.switch.work{background:linear-gradient(145deg,#087fce,#00a9a0)}.status{text-align:center;min-height:20px;margin:10px 0 0}hr{border:0;border-top:2px solid #2a3350;margin:12px 0 16px}.columns{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr)}section{padding-right:12px}section+section{border-left:2px solid #2a3350;padding:0 0 0 12px}h2{display:flex;justify-content:center;margin:0 0 12px}h2 svg{width:30px;height:30px}.personal h2{color:#a99bff}.work h2{color:#4fd6cf}.row{display:flex;gap:8px;margin-bottom:12px}.wide{flex:1;min-width:0}.app,.next{min-height:86px;border-radius:22px}.app{box-shadow:inset 0 1px 0 #ffffff1f}.app img{width:66px;height:66px;max-width:90%;object-fit:contain}.personal .app{background:linear-gradient(160deg,#2c2758,#1d1a3d)}.work .app{background:linear-gradient(160deg,#113a50,#0c2638)}.next{width:58px;background:#1b2440;color:#9fb0d8}.next svg{width:32px;height:32px}
+        </style></head><body><main class="deck">
+        <div class="switches">\(switches)</div>
+        <p class="status">\(status)</p><hr><div class="columns">\(columns)</div>
+        </main></body></html>
         """
+    }
+
+    private func escaped(_ text: String) -> String {
+        text.replacingOccurrences(of: "&", with: "&amp;")
+            .replacingOccurrences(of: "<", with: "&lt;")
+            .replacingOccurrences(of: ">", with: "&gt;")
     }
 
     private static func loadOrCreateToken() throws -> String {

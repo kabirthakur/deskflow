@@ -87,8 +87,9 @@ self-signed certificate warning, and add the page to the home screen.
 
 The enrollment URL contains a 256-bit secret. After enrollment the server removes it
 from the address bar and stores it in a Secure, HttpOnly, SameSite cookie. The page
-can only switch between Personal/HDMI2 and Work/USB-C; it cannot execute arbitrary
-commands. Revoke enrolled phones by deleting `~/.deskbridge/control-token` and
+switches between Personal/HDMI2 and Work/USB-C and presses a fixed list of app
+buttons on either Mac (see `integrations/deskbridge/README.md`); it cannot execute
+arbitrary commands. Both Macs need the same version for the work Mac buttons. Revoke enrolled phones by deleting `~/.deskbridge/control-token` and
 restarting Deskflow.
 
 ## Secrets and machine-specific state

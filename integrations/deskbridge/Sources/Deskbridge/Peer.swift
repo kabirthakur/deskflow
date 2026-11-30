@@ -15,6 +15,11 @@ struct PeerMessage: Codable {
     var moved: Bool?
     /// Displays this Mac can see right now, in its own macOS arrangement.
     var displays: [DeskMonitor]?
+    /// On `app`: which button (see `DeskApps`) and what to do with it.
+    var app: String?
+    var verb: String?
+    /// On `appDone`: the sentence to show on the phone.
+    var note: String?
 }
 
 /// The link between the two Macs. A hotkey has to make one Mac let the monitor go
@@ -46,6 +51,8 @@ final class Peer: @unchecked Sendable {
     var onTake: (@Sendable (_ panelMoved: Bool) async -> Void)?
     /// Called when the other Mac could not switch the input and asks this one to.
     var onMove: (@Sendable (Side) async -> Void)?
+    /// Called when the phone asks for an app button that belongs to this Mac.
+    var onApp: (@Sendable (DeskVerb, String) async -> Result<String, Error>)?
     /// Called whenever the link or the peer's reported state changes.
     var onChange: (@Sendable () -> Void)?
 
@@ -353,6 +360,32 @@ final class Peer: @unchecked Sendable {
                 self?.announce()
             }
 
+        case "app":
+            let id = message.id ?? ""
+            let verb = message.verb.flatMap(DeskVerb.init(rawValue:))
+            let app = message.app ?? ""
+            Task { [weak self] in
+                guard let self else { return }
+                var result: Result<String, Error> = .failure(Failure("The other Mac cannot do that."))
+                if let verb, let onApp = self.onApp {
+                    result = await onApp(verb, app)
+                }
+                var reply = PeerMessage(type: "appDone", id: id)
+                switch result {
+                case .success(let note):
+                    reply.ok = true
+                    reply.note = note
+                case .failure(let error):
+                    reply.ok = false
+                    reply.error = error.localizedDescription
+                }
+                self.queue.async { self.write(reply) }
+            }
+
+        case "appDone":
+            guard let id = message.id, let continuation = waiting.removeValue(forKey: id) else { return }
+            continuation.resume(returning: message)
+
         default:
             break
         }
@@ -380,6 +413,28 @@ final class Peer: @unchecked Sendable {
         }
         if reply.ok == true { return .success(()) }
         return .failure(Failure(reply.error ?? "The other Mac could not let the monitor go."))
+    }
+
+    /// Ask the other Mac to run one of its app buttons, and wait for the answer.
+    func requestApp(_ verb: DeskVerb, id app: String) async -> Result<String, Error> {
+        guard isLinked else { return .failure(Failure("The \(Config.side.other.title) is offline.")) }
+        let id = UUID().uuidString
+        let reply = await withCheckedContinuation { (continuation: CheckedContinuation<PeerMessage, Never>) in
+            queue.async {
+                self.waiting[id] = continuation
+                self.write(PeerMessage(type: "app", id: id, app: app, verb: verb.rawValue))
+                self.queue.asyncAfter(deadline: .now() + Config.appTimeout) {
+                    guard let timedOut = self.waiting.removeValue(forKey: id) else { return }
+                    timedOut.resume(returning: PeerMessage(
+                        type: "appDone",
+                        ok: false,
+                        error: "The \(Config.side.other.title) did not answer. Check that it is up to date."
+                    ))
+                }
+            }
+        }
+        if reply.ok == true { return .success(reply.note ?? "Done.") }
+        return .failure(Failure(reply.error ?? "The \(Config.side.other.title) could not do that."))
     }
 
     /// Tell the other Mac to take the monitor. Only sent after this Mac has

@@ -253,6 +253,10 @@ private:
 
   bool m_cursorHidden;
 
+  // Where the server's cursor is held while the pointer is on another computer.
+  CGPoint m_heldCursor = CGPointZero;
+  bool m_cursorIsHeld = false;
+
   // keyboard stuff
   OSXKeyState *m_keyState;
 

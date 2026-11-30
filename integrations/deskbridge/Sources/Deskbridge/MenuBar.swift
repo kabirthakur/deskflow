@@ -17,6 +17,7 @@ final class MenuBar: NSObject {
     private let personalItem = NSMenuItem()
     private let workItem = NSMenuItem()
     private let pairItem = NSMenuItem()
+    private let refreshItem = NSMenuItem()
 
     init(switcher: Switcher, controlURL: URL?, onArrange: @escaping () -> Void) {
         self.switcher = switcher
@@ -43,6 +44,7 @@ final class MenuBar: NSObject {
         menu.addItem(.separator())
         add(personalItem, "Switch Monitor to Personal Mac", #selector(makePersonal), to: menu, key: "1")
         add(workItem, "Switch Monitor to Work Mac", #selector(makeWork), to: menu, key: "2")
+        add(refreshItem, "Refresh", #selector(refreshDesk), to: menu)
 
         menu.addItem(.separator())
         add(NSMenuItem(), "Arrange Displays…", #selector(arrangeDesk), to: menu)
@@ -95,12 +97,15 @@ final class MenuBar: NSObject {
         for entry in [personalItem, workItem, pairItem] {
             entry.isEnabled = idle
         }
+        refreshItem.title = panel.map { "Refresh (re-apply \($0.title))" } ?? "Refresh"
+        refreshItem.isEnabled = idle && panel != nil
     }
 
     // MARK: - Actions
 
     @objc private func makePersonal() { switcher.makePrimary(.personal) }
     @objc private func makeWork() { switcher.makePrimary(.work) }
+    @objc private func refreshDesk() { switcher.refreshNow() }
     @objc private func arrangeDesk() { onArrange() }
     @objc private func pairMonitor() { switcher.pairMonitor() }
     @objc private func openLog() { NSWorkspace.shared.open(Config.logFile) }

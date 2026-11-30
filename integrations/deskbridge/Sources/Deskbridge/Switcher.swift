@@ -27,6 +27,7 @@ final class Switcher {
     var onUpdate: (() -> Void)?
 
     private var working = false
+    private var icons: [String: Data] = [:]
     private var mismatchStreak = 0
 
     func start() {
@@ -51,6 +52,9 @@ final class Switcher {
             } catch {
                 log("could not move the panel for the other Mac: \(error.localizedDescription)")
             }
+        }
+        peer.onApp = { verb, id in
+            await DeskApps.perform(verb, id: id)
         }
         peer.onChange = { [weak self] in
             Task { @MainActor in self?.onUpdate?() }
@@ -87,6 +91,46 @@ final class Switcher {
             return
         }
         Task { await run(side) }
+    }
+
+    /// Apply the current owner again from the start: the other Mac lets go, the input
+    /// is sent, and the owner reconnects. For when the desk and the monitor disagree.
+    func refreshNow() {
+        guard let owner = MonitorInput.claimed() ?? panelSide else {
+            panelError = "Choose which Mac should have the monitor first."
+            onUpdate?()
+            return
+        }
+        log("refresh: applying the \(owner.title) again")
+        makePrimary(owner)
+    }
+
+    /// A button on the phone page. Returns the sentence shown on the phone.
+    func runApp(_ verb: DeskVerb, _ app: DeskApp) async -> String {
+        switch await send(verb, app) {
+        case .success(let note):
+            return note
+        case .failure(let error):
+            return error.localizedDescription
+        }
+    }
+
+    /// The picture for a phone button, fetched once from the Mac that has the app.
+    func appIcon(_ app: DeskApp) async -> Data? {
+        if let saved = icons[app.id] { return saved }
+        guard case .success(let encoded) = await send(.icon, app),
+              let picture = Data(base64Encoded: encoded)
+        else { return nil }
+        icons[app.id] = picture
+        return picture
+    }
+
+    /// Run it here, or ask the Mac the app belongs to.
+    private func send(_ verb: DeskVerb, _ app: DeskApp) async -> Result<String, Error> {
+        if app.side == Config.side {
+            return await DeskApps.perform(verb, id: app.id)
+        }
+        return await peer.requestApp(verb, id: app.id)
     }
 
     /// One-time approval on the monitor, started from Deskflow's menu.
@@ -169,6 +213,21 @@ final class Switcher {
         }
         await ensureAttached()
         peer.publishState()
+        await repeatInput()
+    }
+
+    /// The first input command can arrive while this Mac's display is still
+    /// disconnected, so the monitor sees no picture on that port and may stay where
+    /// it was. Send it again once the picture is back. This does not read the input.
+    private func repeatInput() async {
+        try? await Task.sleep(nanoseconds: UInt64(Config.inputRepeatDelay * 1_000_000_000))
+        // Another switch may have happened while waiting.
+        guard MonitorInput.claimed() == Config.side else { return }
+        do {
+            try await MonitorInput.select(Config.side, force: true)
+        } catch {
+            log("could not repeat the input command: \(error.localizedDescription)")
+        }
     }
 
     /// This Mac is giving the monitor away.

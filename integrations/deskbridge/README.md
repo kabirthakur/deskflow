@@ -50,7 +50,10 @@ Pressing a hotkey runs one ordered sequence:
    used to break Deskflow's mouse flow.
 2. **The panel switches input** to the winning Mac's port. The Mac handing the monitor
    over sends this itself; if either Mac cannot, it asks the other one to.
-3. **The winning Mac software-reconnects it** and the arrangement comes back.
+3. **The winning Mac software-reconnects it** and the arrangement comes back. Two
+   seconds later it sends the input command once more, now that its picture is live.
+
+**Refresh** in the **▣** menu runs the whole sequence again for the current owner.
 
 Step 1 must come first. If the input moves while the losing Mac still holds the
 display, that Mac can drop it out of WindowServer entirely and lose the numeric
@@ -113,11 +116,23 @@ handshake over loopback to prove this works on a given Mac.
 
 ## Phone control
 
-The personal Mac also serves a two-button HTTPS page on port 17833 for an old phone
-used as a stream deck. Choose **Copy Phone Control Link** from the Desk Control menu,
-open it on the phone, accept the self-signed certificate once, and add it to the home
-screen. Enrollment uses a random 256-bit token and then a Secure, HttpOnly cookie.
-The page exposes only the Personal and Work switch operations.
+The personal Mac also serves an HTTPS page on port 17833 for an old phone used as a
+stream deck. Choose **Copy Phone Control Link** from the Desk Control menu, open it on
+the phone, accept the self-signed certificate once, and add it to the home screen.
+Enrollment uses a random 256-bit token and then a Secure, HttpOnly cookie.
+
+The top button moves the monitor to the other Mac. Below it are app buttons:
+
+| Personal Mac | Work Mac (each with a next-window button) |
+| --- | --- |
+| Chrome, WhatsApp, US Visa (the visa page in Chrome) | Chrome, Teams, Slack, Cursor |
+
+App buttons show the installed app's own icon, fetched from the Mac that has it; a
+letter tile stands in while that Mac is unreachable. The other drawings are in
+`Art.swift`. The buttons are a fixed list in `DeskApps.swift`; edit it to change them. The page
+sends only a button id, and work Mac buttons travel over the pinned peer link.
+Next window needs Deskflow's Accessibility permission and skips minimised windows
+and windows on other desktops.
 
 ## Diagnostics
 
