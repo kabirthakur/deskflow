@@ -56,9 +56,30 @@ enum SharedDisplay {
         return Array(ids.prefix(Int(count)))
     }
 
-    private static func isSharedDisplay(_ id: CGDirectDisplayID) -> Bool {
-        CGDisplayVendorNumber(id) == Config.sharedDisplayVendor
-            && CGDisplayModelNumber(id) == Config.sharedDisplayModel
+    /// The EDID numbers are not enough: the work Mac names the panel "Smart M70D"
+    /// but reports different numbers for it, so the name counts too.
+    static func isSharedDisplay(_ id: CGDirectDisplayID) -> Bool {
+        guard CGDisplayIsBuiltin(id) == 0 else { return false }
+        if CGDisplayVendorNumber(id) == Config.sharedDisplayVendor,
+           CGDisplayModelNumber(id) == Config.sharedDisplayModel {
+            return true
+        }
+        return hasSharedName(id)
+    }
+
+    private static let namedLock = NSLock()
+    private static var namedIDs: Set<CGDirectDisplayID> = []
+
+    /// Names come from AppKit, so the list is read on the main thread and other
+    /// threads use the last one read there.
+    private static func hasSharedName(_ id: CGDirectDisplayID) -> Bool {
+        let fresh: Set<CGDirectDisplayID>? = Thread.isMainThread
+            ? Set(DisplayInventory.screenNames().filter { $0.value.hasPrefix(Config.sharedDisplayName) }.keys)
+            : nil
+        namedLock.lock()
+        defer { namedLock.unlock() }
+        if let fresh { namedIDs = fresh }
+        return namedIDs.contains(id)
     }
 
     private static var cachedID: CGDirectDisplayID? {

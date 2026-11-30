@@ -48,7 +48,8 @@ Pressing a hotkey runs one ordered sequence:
 1. **The Mac losing the monitor software-disconnects it.** The cable stays plugged;
    WindowServer just stops using the panel. This is what kills the ghost screen that
    used to break Deskflow's mouse flow.
-2. **The panel switches input** to the winning Mac's port.
+2. **The panel switches input** to the winning Mac's port. The Mac handing the monitor
+   over sends this itself; if either Mac cannot, it asks the other one to.
 3. **The winning Mac software-reconnects it** and the arrangement comes back.
 
 Step 1 must come first. If the input moves while the losing Mac still holds the
@@ -227,8 +228,9 @@ pair, committed with `.permanently`. That is the same call BetterDisplay and Lun
 use. A session-scoped commit is reverted the moment the app goes away, so the
 permanent flag is what makes the disconnect stick.
 
-The M70 is matched by EDID vendor `19501` and model `57414` rather than by display
-UUID, because the UUID differs per Mac while the panel numbers do not.
+The M70 is matched by EDID vendor `19501` and model `57414`, or by the name
+`Smart M70D` (the work Mac reports different numbers). The display UUID is not used
+because it differs per Mac.
 
 Hotkeys use Carbon `RegisterEventHotKey`, which needs no Accessibility permission and
 still fires on the synthetic keystrokes Deskflow posts.

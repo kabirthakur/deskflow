@@ -38,11 +38,28 @@ final class ArrangementController: NSWindowController {
         window?.orderFrontRegardless()
     }
 
-    func update(local: [DeskMonitor], remote: [DeskMonitor], linked: Bool) {
-        self.local = local
-        self.remote = remote
+    /// Both Macs can report the shared panel, but there is only one. It is listed
+    /// under `owner`, the Mac the monitor was last switched to.
+    func update(local: [DeskMonitor], remote: [DeskMonitor], linked: Bool, owner: Side?) {
+        let reports = (local + remote).filter(\.shared)
+        let keep = reports.first(where: { $0.side == owner?.rawValue })
+            ?? reports.first(where: { $0.attached })
+            ?? reports.first
+        let ownerSide = owner?.rawValue ?? keep?.side
+        func once(_ monitors: [DeskMonitor], on side: Side) -> [DeskMonitor] {
+            var list = monitors.filter { !$0.shared }
+            if var panel = keep, ownerSide == side.rawValue {
+                // Borrowed from the other Mac: the owner does not have it yet.
+                if panel.side != side.rawValue { panel.attached = false }
+                panel.side = side.rawValue
+                list.append(panel)
+            }
+            return list
+        }
+        self.local = once(local, on: Config.side)
+        self.remote = once(remote, on: Config.side.other)
         self.linked = linked
-        canvas.seed(local: local, remote: remote)
+        canvas.seed(local: self.local, remote: self.remote)
         status.stringValue = summary()
     }
 

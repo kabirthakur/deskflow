@@ -75,7 +75,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         arrangement.update(
             local: DisplayInventory.local(),
             remote: switcher.remoteDisplays,
-            linked: switcher.isLinked
+            linked: switcher.isLinked,
+            owner: switcher.panelSide
         )
         host.publish(HostStatus(
             side: Config.side.rawValue,
@@ -131,6 +132,8 @@ enum Entry {
             }
             return
         }
+        // Screen names can only be read here, on the main thread; this remembers them.
+        _ = SharedDisplay.state()
         let done = DispatchSemaphore(value: 0)
         Task.detached {
             switch command {

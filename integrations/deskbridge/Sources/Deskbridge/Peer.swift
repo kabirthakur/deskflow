@@ -11,6 +11,8 @@ struct PeerMessage: Codable {
     /// Claimed M70 ownership (`personal` / `work`). Kept in sync so both Macs
     /// agree without asking Samsung's cloud.
     var panel: String?
+    /// On `take`: the sender has already switched the monitor's input.
+    var moved: Bool?
     /// Displays this Mac can see right now, in its own macOS arrangement.
     var displays: [DeskMonitor]?
 }
@@ -41,7 +43,9 @@ final class Peer: @unchecked Sendable {
     /// Called when the other Mac asks this one to give up the monitor.
     var onRelease: (@Sendable () async -> Result<Void, Error>)?
     /// Called when the other Mac says it has already let go and this Mac should take over.
-    var onTake: (@Sendable () async -> Void)?
+    var onTake: (@Sendable (_ panelMoved: Bool) async -> Void)?
+    /// Called when the other Mac could not switch the input and asks this one to.
+    var onMove: (@Sendable (Side) async -> Void)?
     /// Called whenever the link or the peer's reported state changes.
     var onChange: (@Sendable () -> Void)?
 
@@ -336,8 +340,16 @@ final class Peer: @unchecked Sendable {
             continuation.resume(returning: message)
 
         case "take":
+            let moved = message.moved ?? false
             Task { [weak self] in
-                await self?.onTake?()
+                await self?.onTake?(moved)
+                self?.announce()
+            }
+
+        case "move":
+            guard let side = message.side.flatMap(Side.init(rawValue:)) else { return }
+            Task { [weak self] in
+                await self?.onMove?(side)
                 self?.announce()
             }
 
@@ -372,7 +384,12 @@ final class Peer: @unchecked Sendable {
 
     /// Tell the other Mac to take the monitor. Only sent after this Mac has
     /// already disconnected, so the other side does not need to ask anything back.
-    func sendTake() {
-        queue.async { self.write(PeerMessage(type: "take", side: Config.side.rawValue)) }
+    func sendTake(panelMoved: Bool) {
+        queue.async { self.write(PeerMessage(type: "take", side: Config.side.rawValue, moved: panelMoved)) }
+    }
+
+    /// Ask the other Mac to switch the monitor's input to this one.
+    func sendMove() {
+        queue.async { self.write(PeerMessage(type: "move", side: Config.side.rawValue)) }
     }
 }

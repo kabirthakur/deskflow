@@ -21,7 +21,8 @@ struct DeskMonitor: Codable, Equatable, Sendable {
     var attached: Bool
     var side: String
 
-    var key: String { "\(side):\(id)" }
+    /// The shared panel keeps one place on the desk whichever Mac owns it.
+    var key: String { shared ? "shared" : "\(side):\(id)" }
 }
 
 enum DisplayInventory {
@@ -35,7 +36,7 @@ enum DisplayInventory {
             let bounds = CGDisplayBounds(id)
             let vendor = CGDisplayVendorNumber(id)
             let model = CGDisplayModelNumber(id)
-            let shared = isShared(vendor: vendor, model: model)
+            let shared = SharedDisplay.isSharedDisplay(id)
             monitors.append(DeskMonitor(
                 id: id,
                 name: names[id] ?? (shared ? Config.sharedDisplayName : "Display \(id)"),
@@ -76,10 +77,6 @@ enum DisplayInventory {
         }
     }
 
-    private static func isShared(vendor: UInt32, model: UInt32) -> Bool {
-        vendor == Config.sharedDisplayVendor && model == Config.sharedDisplayModel
-    }
-
     private static func onlineIDs() -> [CGDirectDisplayID] {
         var count: UInt32 = 0
         guard CGGetOnlineDisplayList(0, nil, &count) == .success, count > 0 else { return [] }
@@ -88,7 +85,7 @@ enum DisplayInventory {
         return Array(ids.prefix(Int(count)))
     }
 
-    private static func screenNames() -> [CGDirectDisplayID: String] {
+    static func screenNames() -> [CGDirectDisplayID: String] {
         var names: [CGDirectDisplayID: String] = [:]
         let key = NSDeviceDescriptionKey("NSScreenNumber")
         for screen in NSScreen.screens {

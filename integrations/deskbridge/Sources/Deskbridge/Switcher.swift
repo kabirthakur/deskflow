@@ -6,7 +6,8 @@ import Foundation
 ///
 /// Making a Mac primary is three steps in a strict order:
 ///   1. the Mac losing the monitor software-disconnects it, so it has no ghost desktop
-///   2. the panel switches to the winning Mac's input
+///   2. the panel switches to the winning Mac's input (whichever Mac saw the keypress
+///      sends this, and asks the other one to if it cannot)
 ///   3. the winning Mac software-reconnects it
 ///
 /// Step 1 has to come first. If the input moves while the losing Mac still holds
@@ -41,8 +42,15 @@ final class Switcher {
         peer.onRelease = { [weak self] in
             await self?.handleReleaseRequest() ?? .success(())
         }
-        peer.onTake = { [weak self] in
-            await self?.takeOver()
+        peer.onTake = { [weak self] moved in
+            await self?.takeOver(panelMoved: moved)
+        }
+        peer.onMove = { side in
+            do {
+                try await MonitorInput.select(side, force: true)
+            } catch {
+                log("could not move the panel for the other Mac: \(error.localizedDescription)")
+            }
         }
         peer.onChange = { [weak self] in
             Task { @MainActor in self?.onUpdate?() }
@@ -140,14 +148,24 @@ final class Switcher {
 
     /// Take the monitor without asking. Used after the other Mac has confirmed it
     /// let go, and when it tells us over the link that it already has.
-    private func takeOver() async {
-        do {
-            try await MonitorInput.select(Config.side, force: true)
+    private func takeOver(panelMoved: Bool = false) async {
+        if panelMoved {
+            MonitorInput.setClaimed(Config.side)
             panelSide = Config.side
             panelError = nil
-        } catch {
-            panelError = error.localizedDescription
-            log("could not move the panel: \(error.localizedDescription)")
+        } else {
+            do {
+                try await MonitorInput.select(Config.side, force: true)
+                panelSide = Config.side
+                panelError = nil
+            } catch {
+                panelError = error.localizedDescription
+                log("could not move the panel: \(error.localizedDescription)")
+                if peer.isLinked {
+                    log("asking the other Mac to move the panel")
+                    peer.sendMove()
+                }
+            }
         }
         await ensureAttached()
         peer.publishState()
@@ -169,17 +187,18 @@ final class Switcher {
         MonitorInput.setClaimed(side)
         panelSide = side
 
+        // This Mac has let go, so it can safely move the input itself.
+        var moved = false
+        do {
+            try await MonitorInput.select(side, force: true)
+            moved = true
+        } catch {
+            panelError = error.localizedDescription
+            log("could not move the panel from here: \(error.localizedDescription)")
+        }
+        // The other Mac reconnects its display, and moves the input if this one could not.
         if peer.isLinked {
-            // The other Mac moves the input and reconnects its own display. It
-            // knows this Mac has already let go, so it will not ask us to.
-            peer.sendTake()
-        } else {
-            log("no link to the other Mac; moving the panel from here")
-            do {
-                try await MonitorInput.select(side, force: true)
-            } catch {
-                panelError = error.localizedDescription
-            }
+            peer.sendTake(panelMoved: moved)
         }
         peer.publishState()
     }
